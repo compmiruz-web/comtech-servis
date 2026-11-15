@@ -20,7 +20,8 @@ const isAdmin = (s: any, id: unknown) => (s.tg?.admins || []).map(String).includ
 const ST_ORDER = ['qabul', 'diag', 'tamir', 'tayyor', 'berildi'];
 function adminButtons(talon: number, status: string) {
   const b = (st: string) => ({ text: (st === status ? '● ' : '') + ST[st], callback_data: `ad:${st}:${talon}` });
-  return { inline_keyboard: [[b('qabul'), b('diag')], [b('tamir'), b('tayyor')], [b('berildi'), { text: "💰 Narxni o'zgartirish", callback_data: `ad:fee:${talon}` }]] };
+  return { inline_keyboard: [[b('qabul'), b('diag')], [b('tamir'), b('tayyor')], [b('berildi'), { text: "💰 Narxni o'zgartirish", callback_data: `ad:fee:${talon}` }],
+    [{ text: '🚫 Mijoz tuzatmoqchi emas', callback_data: `ad:rad:${talon}` }]] };
 }
 function adminCard(r: any) {
   const days = Math.floor((Date.now() - new Date(r.created_at).getTime()) / 864e5);
@@ -28,12 +29,12 @@ function adminCard(r: any) {
     `№${r.talon} · ${r.device}${r.model ? ' ' + r.model : ''}`,
     `👤 ${r.client_name} · ${r.client_phone}${r.client_phone2 ? ' · ' + r.client_phone2 : ''}`,
     `❗️ ${r.problem}`,
-    `Holati: ${ST[r.status] || r.status}`,
+    `Holati: ${ST[r.status] || r.status}${r.refused_at ? ' · 🚫 mijoz tuzatmoqchi emas' : ''}`,
     `💰 Narx: ${Number(r.fee_uzs) ? fmt(r.fee_uzs) + " so'm" : 'yozilmagan'}`,
     `📅 Qabul: ${new Date(r.created_at).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (${days} kun)`,
   ].join('\n');
 }
-const REP_COLS = 'talon,created_at,client_name,client_phone,client_phone2,device,model,problem,status,fee_uzs';
+const REP_COLS = 'talon,created_at,client_name,client_phone,client_phone2,device,model,problem,status,fee_uzs,refused_at';
 async function adminSearch(db: Db, chat: number, text: string) {
   const d = text.replace(/\D/g, '');
   const found = new Map<number, any>();
@@ -101,6 +102,13 @@ Deno.serve(async (req) => {
       } else if (act === 'fee') {
         await tg('answerCallbackQuery', { callback_query_id: cq.id });
         await tg('sendMessage', { chat_id: chat, text: `💰 №${talon} yangi narxini yozing (so'm), masalan: 150000`, reply_markup: { force_reply: true, input_field_placeholder: `№${talon} narxi` } });
+      } else if (act === 'rad') {
+        // Mijoz ta'mirlatmaydi: qurilma qaytariladi ("Tayyor" — olib ketishni kutadi, mijozga "tayyor" xabari ketmaydi)
+        const st = r.status === 'berildi' ? 'berildi' : 'tayyor';
+        const { error } = await db.from('repairs').update({ status: st, refused_at: new Date().toISOString(), notified_at: new Date().toISOString(), ask_msg_id: null }).eq('talon', talon);
+        if (error) throw error;
+        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `№${talon}: mijoz tuzatmoqchi emas ✅` });
+        await tg('editMessageText', { chat_id: chat, message_id: cq.message.message_id, text: adminCard({ ...r, status: st, refused_at: new Date().toISOString() }) + "\n\n🚫 Ta'mirlanmaydi — mijoz olib ketganda \"Topshirilgan\"ni bosing", reply_markup: adminButtons(talon, st) }).catch(() => {});
       } else if (act === 'tayyor' && !Number(r.fee_uzs) && r.status !== 'tayyor') {
         await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Narxini yozing 👇' });
         await tg('sendMessage', { chat_id: chat, text: `💰 №${talon} ta'mir narxini yozing (so'm), masalan: 150000\nBepul bo'lsa 0 yozing. Narx yozilgach "Tayyor" bo'ladi va mijozga xabar ketadi.`, reply_markup: { force_reply: true, input_field_placeholder: `№${talon} narxi` } });
@@ -122,7 +130,7 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
-  // Guruhdagi ustaxona so'rovi tugmalari: dq:<diag|tamir|tayyor|snooze>:<talon>
+  // Guruhdagi ustaxona so'rovi tugmalari: dq:<diag|tamir|tayyor|berildi|rad|snooze>:<talon>
   if (u.callback_query && String(u.callback_query.data || '').startsWith('dq:')) {
     const cq = u.callback_query, chat = cq.message?.chat?.id, [, act, t] = String(cq.data).split(':'), talon = Number(t);
     try {
@@ -146,6 +154,15 @@ Deno.serve(async (req) => {
         await db.from('repairs').update({ ask_next_at: new Date(Date.now() + 60 * 60000).toISOString(), ask_count: 0, ask_msg_id: null }).eq('talon', talon);
         await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "1 soatdan keyin yana so'rayman" });
         await done(`⏳ ${who} (${now}): 1 soatdan keyin so'raladi`);
+      } else if (act === 'rad') {
+        // Mijoz ta'mirlatmaydi: qurilma qaytariladi — dasturda "Tayyor" + belgi, mijozga "tayyor" xabari ketmaydi, so'rov to'xtaydi
+        await db.from('repairs').update({ status: 'tayyor', refused_at: new Date().toISOString(), notified_at: new Date().toISOString(), ask_msg_id: null }).eq('talon', talon);
+        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `№${talon}: mijoz tuzatmoqchi emas ✅` });
+        await done(`🚫 ${who} (${now}): Mijoz tuzatmoqchi emas — qurilma qaytariladi. Olib ketganda dasturda yoki botda "Topshirildi" bosing`);
+      } else if (act === 'berildi') {
+        await db.from('repairs').update({ status: 'berildi', ask_msg_id: null }).eq('talon', talon);
+        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `№${talon}: 📦 Topshirildi ✅` });
+        await done(`📦 ${who} (${now}): Mijozga topshirildi${Number(r.fee_uzs) ? ` · ${fmt(r.fee_uzs)} so'm` : ''}`);
       } else if (act === 'tayyor' && !Number(r.fee_uzs)) {
         // Narx yozilmagan: guruhda narxni so'raymiz (shu xabarga javob qilib yoziladi)
         await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Narxini yozing 👇' });

@@ -19,7 +19,7 @@
 
 ## Tuzilishi
 - Ilova: Vite + oddiy JavaScript (`manba/app/src/main.js`), PWA — Android, iOS, kompyuterda ishlaydi
-- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0023` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
+- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0025` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
 - Server funksiyalari (Supabase Edge): `tick` (har 5 daqiqada), `tg-bot` (Telegram bot), `admin-users`
   - Dashboard uchun bitta faylli nusxalar: `manba/deploy/tick.ts`, `manba/deploy/tg-bot.ts`
   - "Verify JWT" o'chiq turishi shart
@@ -87,6 +87,10 @@
 - 00:00 baza zaxirasi Excel'i endi o'qish uchun: Xulosa, Ombor (bo'limlar bo'yicha rangli; kelish $, sotish so'm/$, jami, kafolat, kam qolgan — qizil), Talonlar (ustaxonada / topshirilgan; mijoz, telefon, qurilma, muammo, holat rangi, servis + zapchast), Sotuvlar (kunlar bo'yicha, kelish narxi, tannarx, foyda, mijoz, talon), Mijozlar, Nasiyalar, Tovar qarzlari (kimdan olingani bo'yicha), Rasxodlar (oylar bo'yicha), Vazvratlar, Xodimlar
 - 21:00 kunlik hisobot Excel'i ham shu uslubda; to'liq tiklash uchun JSON fayl avvalgidek
 - Kutubxona: `npm:xlsx-js-style` (ranglar uchun)
+
+### 2026-11-15 — Guruhdagi talon so'roviga yangi tugmalar
+- "Diagnostika qildingizmi?" xabarida: ✅ Tayyor, 📦 Topshirildi, 🚫 Mijoz tuzatmoqchi emas (+ avvalgilari)
+- "Mijoz tuzatmoqchi emas": talon "Tayyor" (qaytarishga), mijozga "tayyor" xabari ketmaydi, so'rov to'xtaydi; dasturda Ustaxonada qizil belgi; olib ketganda "Topshirildi". Botdagi rahbar kartochkasida ham shu tugma. Ustun `repairs.refused_at` (0025)
 
 ## Kelishuvlar
 - Javoblar o'zbek tilida

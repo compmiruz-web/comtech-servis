@@ -551,7 +551,7 @@ function repRow(r){const ag=repAge(r), dn=r.status==='berildi';return `<tr data-
       <td>${esc(r.name)}<div class="small muted num">${esc(r.phone)}</div>${r.phone2?`<div class="small muted num">2: ${esc(r.phone2)}</div>`:''}${r.phoneOld?`<div class="small muted num" title="Avvalgi (o'zgartirilgan) raqam"><s>${esc(r.phoneOld)}</s> eski</div>`:''}</td>
       <td>${esc(r.device)}${r.model?' · '+esc(r.model):''}<div class="small muted">${esc(r.problem)}</div><div class="small muted">Usta: ${esc(uName(r.masterId))}</div></td>
       <td><select data-st="${r.talon}" style="width:auto;padding:4px 8px" aria-label="Holati">${STATUSES.map(s=>`<option value="${s[0]}" ${s[0]===r.status?'selected':''}>${s[1]}</option>`).join('')}</select>
-        <div style="margin-top:4px"><span class="status s-${r.status}">${stName(r.status)}</span></div>${r.pickupTs&&r.status==='tayyor'?`<div class="chip ok" style="margin-top:4px;font-size:12px" title="Mijoz botda bosgan vaqt: ${dts(r.pickupTs)}">🚗 Mijoz olib ketishga keladi</div>`:''}</td>
+        <div style="margin-top:4px"><span class="status s-${r.status}">${stName(r.status)}</span></div>${r.pickupTs&&r.status==='tayyor'?`<div class="chip ok" style="margin-top:4px;font-size:12px" title="Mijoz botda bosgan vaqt: ${dts(r.pickupTs)}">🚗 Mijoz olib ketishga keladi</div>`:''}${r.refusedTs?`<div class="chip bad" style="margin-top:4px;font-size:12px" title="Belgilangan: ${dts(r.refusedTs)}">🚫 Mijoz tuzatmoqchi emas</div>`:''}</td>
       <td class="r"><input data-fee="${r.talon}" type="number" step="any" min="0" value="${r.feeUzs||''}" style="width:110px;text-align:right" class="num" aria-label="Narx">${(()=>{const pt=talonParts(r.talon), ws=talonWorkers(r.talon);
         return `${pt?`<div class="small muted num" title="Ombordan shu talonga sotilgan zapchastlar">🧩 +${fmt(pt)}</div><div class="small num"><b>Jami: ${fmt((r.feeUzs||0)+pt)}</b></div>`:''}${ws.length?`<div class="small muted" title="Ish bo'lingan">${ws.map(w=>esc(uName(w.userId).split(' ')[0])+': '+fmt(w.amount)).join('<br>')}</div>`:''}`;})()}</td>
       <td><div class="row" style="flex-wrap:nowrap"><button class="sm" data-talon="${r.talon}">Talon</button><button class="sm" data-redit="${r.talon}">Tahrirlash</button><button class="sm" data-stk="r${r.talon}">Yopishtirgich</button><button class="sm" data-rpart="${r.talon}" title="Ombordan zapchast sotish (shu talonga)">🧩 Zapchast</button>${owner()||r.masterId===S.cur?`<button class="sm" data-rwork="${r.talon}" title="Servis summasini ustalarga bo'lish (KPI)">👥 Ish</button>`:''}</div></td></tr>`;}
@@ -1768,7 +1768,7 @@ async function refresh() {
     repairs: reps.map((r) => ({
       talon: r.talon, ts: ms(r.created_at), phone: r.client_phone, phone2: r.client_phone2 || '', phoneOld: r.client_phone_old || '', name: r.client_name, device: r.device, model: r.model || '',
       serial: r.serial || '', problem: r.problem, acc: r.accessories || '', status: r.status, feeUzs: +r.fee_uzs,
-      masterId: r.master_id, acceptedBy: r.accepted_by, doneTs: ms(r.done_at), pickupTs: ms(r.pickup_at),
+      masterId: r.master_id, acceptedBy: r.accepted_by, doneTs: ms(r.done_at), pickupTs: ms(r.pickup_at), refusedTs: ms(r.refused_at),
     })),
     sales: sales.map((s) => ({
       id: s.id, no: s.no, ts: ms(s.created_at), enteredTs: ms(s.entered_at), userId: s.user_id, pay: s.pay, totalUzs: +s.total_uzs, rate: +s.rate || 0,

@@ -713,7 +713,9 @@ function askButtons(talon: number, status: string) {
   const row1 = status === 'qabul'
     ? [{ text: '🔍 Diagnostika qilinyapti', callback_data: `dq:diag:${talon}` }, { text: "🔧 Ta'mirga o'tdi", callback_data: `dq:tamir:${talon}` }]
     : [{ text: "🔧 Ta'mirga o'tdi", callback_data: `dq:tamir:${talon}` }];
-  return { inline_keyboard: [row1, [{ text: '✅ Tayyor', callback_data: `dq:tayyor:${talon}` }, { text: '⏳ 1 soatdan keyin so\'ra', callback_data: `dq:snooze:${talon}` }]] };
+  return { inline_keyboard: [row1,
+    [{ text: '✅ Tayyor', callback_data: `dq:tayyor:${talon}` }, { text: '📦 Topshirildi', callback_data: `dq:berildi:${talon}` }],
+    [{ text: '🚫 Mijoz tuzatmoqchi emas', callback_data: `dq:rad:${talon}` }, { text: '⏳ 1 soatdan keyin so\'ra', callback_data: `dq:snooze:${talon}` }]] };
 }
 
 // N kundan eski, holati yangilanmagan talonlar — kuniga bir marta bitta umumiy xabar
