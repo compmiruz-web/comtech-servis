@@ -646,6 +646,9 @@ function kaStat(d){
 }
 function kaDelta(a,b){ if(!b) return a?'<span class="ka-up">yangi</span>':''; const p=Math.round((a-b)/Math.abs(b)*100); return p===0?'<span class="ka-eq">±0%</span>':`<span class="${p>0?'ka-up':'ka-down'}">${p>0?'▲':'▼'} ${Math.abs(p)}%</span>`; }
 function kaInit(n){return String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();}
+function kaAtt(uid){const a=(S.att||[]).find(x=>x.day===(kaDay||today())&&x.user_id===uid); if(!a) return '';
+  const hm=t=>t?new Date(t).toLocaleTimeString('ru-RU',{timeZone:'Asia/Tashkent',hour:'2-digit',minute:'2-digit'}):'';
+  return a.off?'<span title="Davomat">🏖 bugun yo\'q</span>':`<span title="Davomat: kelgan–ketgan vaqti">🕘 ${hm(a.came_at)||'?'}–${hm(a.left_at)||'…'}</span>`;}
 function kaDetail(b){
   const nm=t=>esc(String(t).split('|')[0].trim());
   const sales=b.ss.slice().sort((a,c)=>c.ts-a.ts).map(s=>{const r=s.talon?S.repairs.find(x=>x.talon===s.talon):null;
@@ -673,7 +676,7 @@ function vKunlik(){
   return `<section class="ka">
   <div class="ka-hero">
     <div class="ka-glow"></div>
-    <div class="ka-top"><div><div class="ka-eyebrow">Kunlik savdo analitikasi</div><div class="ka-date">${WD}, ${d.split('-').reverse().join('.')}${d===today()?' <span class="ka-live">● JONLI</span>':''}</div></div>
+    <div class="ka-top"><div><div class="ka-eyebrow">Kunlik savdo analitikasi</div><div class="ka-date">${WD}, ${d.split('-').reverse().join('.')}${d===today()?' <span class="ka-live">● JONLI</span>':''}${S.abed&&S.abed[d]!=null?` · 🍽 ${S.abed[d]?'abed '+S.abed[d]+' kishi':"abed yo'q"}`:''}</div></div>
       <div class="ka-nav"><button type="button" data-kad="-1" aria-label="Oldingi kun">‹</button><input type="date" id="kaDay" value="${d}" max="${today()}"><button type="button" data-kad="1" aria-label="Keyingi kun" ${d>=today()?'disabled':''}>›</button></div></div>
     <div class="ka-big"><div class="ka-k">Savdo tushumi</div><div class="ka-v num">${fmt(T.rev)} <small>so'm</small></div><div class="ka-cmp">kechagiga nisbatan ${kaDelta(T.rev,Y.rev)}</div></div>
     <div class="ka-kpis">
@@ -693,7 +696,7 @@ function vKunlik(){
         <span class="ka-who"><b>${medal(none?9:i)} ${esc(r.u.name)}</b><small>${esc(ROLES[r.u.role]||'')}${share&&!none?` · ${share}% savdo`:''}</small></span>
         <span class="ka-sum"><b class="num">${fmt(b.rev+(b.rep||0))}</b><small>${b.rep&&b.ss.length?`<span class="muted">savdo ${fmt(b.rev)} + servis ${fmt(b.rep)}</span> `:b.rep?'<span class="muted">servis</span> ':''}${kaDelta(b.rev+(b.rep||0),r.yrev)}</small></span></button>
       <div class="ka-bar"><i style="width:${(Math.max(0,b.rev)/maxRev*100).toFixed(1)}%"></i></div>
-      <div class="ka-chips">${none?'<span>Bu kun savdo yo\'q</span>':`<span>🧾 ${b.ss.length} chek</span><span>📦 ${b.qty} dona</span><span>💰 ${fmt(b.prof)}</span>${b.rep?`<span>🔧 ${b.repN} ta · ${fmt(b.rep)}</span>`:''}${b.back?`<span class="bad">↩ −${fmt(b.back)}</span>`:''}${topI?`<span title="Eng ko'p sotgani">⭐ ${esc(String(topI[0]).split('|')[0].trim().slice(0,28))}${topI[1]>1?' ×'+topI[1]:''}</span>`:''}`}</div>
+      <div class="ka-chips">${kaAtt(r.id)}${none?'<span>Bu kun savdo yo\'q</span>':`<span>🧾 ${b.ss.length} chek</span><span>📦 ${b.qty} dona</span><span>💰 ${fmt(b.prof)}</span>${b.rep?`<span>🔧 ${b.repN} ta · ${fmt(b.rep)}</span>`:''}${b.back?`<span class="bad">↩ −${fmt(b.back)}</span>`:''}${topI?`<span title="Eng ko'p sotgani">⭐ ${esc(String(topI[0]).split('|')[0].trim().slice(0,28))}${topI[1]>1?' ×'+topI[1]:''}</span>`:''}`}</div>
       ${open?kaDetail(b):''}
     </div>`;}).join('')}
   </div>
@@ -1572,6 +1575,11 @@ function featPanel(){
     <label ${ck}><input type="checkbox" id="ft_diag" ${f.diagAsk!==false?'checked':''} style="width:auto"> Ustaxona nazorati: qabul qilingan qurilmalar bo'yicha guruhga "Diagnostika qildingizmi?" so'rovi (javob bo'lmasa har 30 daqiqada qayta)</label>
     <label>So'rov vaqti: dan<input id="ft_askFrom" type="time" value="${esc(f.askFrom||'09:00')}"></label>
     <label>gacha<input id="ft_askTo" type="time" value="${esc(f.askTo||'20:00')}"></label>
+    <label ${ck}><input type="checkbox" id="ft_lunch" ${f.lunchAsk!==false?'checked':''} style="width:auto"> Har kuni guruhga "🍽 Bugun abedga necha kishi?" (javob bo'lmaguncha har 30 daqiqada)</label>
+    <label>Abed so'rovi soat<input id="ft_lunchFrom" type="time" value="${esc(f.lunchFrom||'11:00')}"></label>
+    <label ${ck}><input type="checkbox" id="ft_att" ${f.attendAsk!==false?'checked':''} style="width:auto"> Davomat: guruhda har xodimdan "nechida keldingiz?" va "nechida ketyapsiz?" (belgilamaganlar uchun har 30 daqiqada)</label>
+    <label>Kelish so'rovi soat<input id="ft_attFrom" type="time" value="${esc(f.attendFrom||'09:00')}"></label>
+    <label>Ketish so'rovi soat<input id="ft_leaveFrom" type="time" value="${esc(f.leaveFrom||'18:00')}"></label>
     <label ${ck}><input type="checkbox" id="ft_week" ${f.weekly!==false?'checked':''} style="width:auto"> Har dushanba 09:00 da haftalik tahlil (guruhga va shu yerga)</label>
     <label ${ck}><input type="checkbox" id="ft_month" ${f.monthly!==false?'checked':''} style="width:auto"> Har oyning 1-kuni 09:00 da oylik tahlil</label>
     <label ${ck}><input type="checkbox" id="ft_post" ${f.autoPost?'checked':''} style="width:auto"> Kirim qilingan yangi tovar Telegram kanalga avtomatik joylansin (rasm, narx, kafolat bilan)</label>
@@ -1734,7 +1742,7 @@ async function refresh() {
   const dpays = debtIds.length ? await must(db.from('debt_payments').select('*').in('debt_id', debtIds).order('created_at')) : [];
   const isOwn = profs.some((p) => p.id === uid && p.role === 'owner');
   const soft = (pr) => Promise.resolve(pr).then((r) => (r.error ? [] : r.data || []), () => []);
-  const [salPays, notifs, monthR, moves, vendDevs, vendInc, chPosts, spays, kbon, rworks] = await Promise.all([
+  const [salPays, notifs, monthR, moves, vendDevs, vendInc, chPosts, spays, kbon, rworks, attRows, dasks] = await Promise.all([
     soft(db.from('expenses').select('*').eq('cat', 'oylik').order('created_at', { ascending: false }).limit(1000)),
     isOwn ? soft(db.from('notifications').select('*').order('created_at', { ascending: false }).limit(150)) : Promise.resolve([]),
     isOwn ? Promise.resolve(db.rpc('month_summary', { p_month: today().slice(0, 7) })).catch(() => ({ data: null })) : Promise.resolve({ data: null }),
@@ -1745,6 +1753,8 @@ async function refresh() {
     soft(db.from('supplier_payments').select('*').order('created_at', { ascending: false }).limit(2000)),
     soft(db.from('kpi_bonus').select('*').order('created_at', { ascending: false }).limit(2000)),
     soft(db.from('repair_workers').select('*')),
+    soft(db.from('attendance').select('*').gte('day', since.slice(0, 10))),
+    soft(db.from('daily_asks').select('day,kind,answer').eq('kind', 'abed').gte('day', since.slice(0, 10))),
   ]);
   if (S?.notifs && isOwn) {
     const known = new Set(S.notifs.map((n) => n.id + ':' + n.ts));
@@ -1796,6 +1806,7 @@ async function refresh() {
     chPosts: chPosts.map((c) => ({ id: c.id, ts: ms(c.created_at), productId: c.product_id, postedTs: ms(c.posted_at), error: c.error || '' })),
     kbon: kbon.map((k) => ({ id: k.id, ts: ms(k.created_at), month: k.month, userId: k.user_id, amount: +k.amount, reason: k.reason || '', saleId: k.sale_id, talon: k.talon })),
     rworks: rworks.map((w) => ({ talon: w.talon, userId: w.user_id, amount: +w.amount })),
+    att: attRows, abed: Object.fromEntries(dasks.filter((d) => d.answer).map((d) => [d.day, +d.answer.n || 0])),
     debtPays: dpays.map((x) => ({ id: x.id, debtId: x.debt_id, ts: ms(x.created_at), amount: +x.amount, note: x.note || '' })),
   };
   Object.assign(CLK, { tz: S.clock.tz || 'Asia/Tashkent', adj: +S.clock.adj || 0, sync: S.clock.sync !== false });
@@ -2087,7 +2098,7 @@ document.addEventListener('submit', async (e) => {
     if (id === 'featF') {
       const f = { ...(S.features || {}) }, sl = lineKeys().filter((k) => k !== 'servis');
       f.lowStock = document.getElementById('ft_low').checked; f.weekly = document.getElementById('ft_week').checked; f.monthly = document.getElementById('ft_month').checked; f.autoPost = document.getElementById('ft_post').checked;
-      f.diagAsk = document.getElementById('ft_diag').checked; f.askFrom = v('ft_askFrom') || '09:00'; f.askTo = v('ft_askTo') || '20:00';
+      f.diagAsk = document.getElementById('ft_diag').checked; f.lunchAsk = document.getElementById('ft_lunch').checked; f.lunchFrom = v('ft_lunchFrom') || '11:00'; f.attendAsk = document.getElementById('ft_att').checked; f.attendFrom = v('ft_attFrom') || '09:00'; f.leaveFrom = v('ft_leaveFrom') || '18:00'; f.askFrom = v('ft_askFrom') || '09:00'; f.askTo = v('ft_askTo') || '20:00';
       f.minQty = Object.fromEntries(sl.map((k) => [k, Math.max(0, Math.round(+v('ft_min_' + k) || 0))]).filter(([, n]) => n > 0));
       f.channels = Object.fromEntries(sl.map((k) => { let c = v('ft_ch_' + k).replace(/^https?:\/\/t\.me\//, ''); if (c && !/^-?\d+$/.test(c) && !c.startsWith('@')) c = '@' + c; return [k, c]; }).filter(([, c]) => c));
       f.warranty = Object.fromEntries(lineKeys().map((k) => [k, { n: Math.max(0, Math.round(+v('ft_wn_' + k) || 0)), u: v('ft_wu_' + k) || 'oy' }]));

@@ -19,7 +19,7 @@
 
 ## Tuzilishi
 - Ilova: Vite + oddiy JavaScript (`manba/app/src/main.js`), PWA — Android, iOS, kompyuterda ishlaydi
-- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0025` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
+- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0026` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
 - Server funksiyalari (Supabase Edge): `tick` (har 5 daqiqada), `tg-bot` (Telegram bot), `admin-users`
   - Dashboard uchun bitta faylli nusxalar: `manba/deploy/tick.ts`, `manba/deploy/tg-bot.ts`
   - "Verify JWT" o'chiq turishi shart
@@ -91,6 +91,12 @@
 ### 2026-11-15 — Guruhdagi talon so'roviga yangi tugmalar
 - "Diagnostika qildingizmi?" xabarida: ✅ Tayyor, 📦 Topshirildi, 🚫 Mijoz tuzatmoqchi emas (+ avvalgilari)
 - "Mijoz tuzatmoqchi emas": talon "Tayyor" (qaytarishga), mijozga "tayyor" xabari ketmaydi, so'rov to'xtaydi; dasturda Ustaxonada qizil belgi; olib ketganda "Topshirildi". Botdagi rahbar kartochkasida ham shu tugma. Ustun `repairs.refused_at` (0025)
+
+### 2026-11-16 — Abed va davomat so'rovlari (Telegram guruh)
+- 🍽 Har kuni 11:00 dan "Bugun abedga necha kishi?" — tugmalar 1…10 / "abed yo'q" yoki javob qilib son; javob bo'lmaguncha har 30 daqiqada qayta (16:00 gacha)
+- 🕘 Davomat: 09:00 dan "Ishga nechida keldingiz?" — har xodimga "✅ … keldi" / "🏖 … yo'q" (14:00 gacha); 18:00 dan "Ishdan nechida ketyapsiz?" — "🚪 … ketdi" (23:30 gacha). Tugma bosilgan vaqt yoziladi yoki javob qilib "Aziz 09:10"; belgilamaganlar bo'lsa har 30 daqiqada qayta
+- Ro'yxatda faol xodimlar (rahbardan tashqari); 21:00 hisobotida abed va davomat qatori; Hisobot → xodim kartochkasida 🕘 kelgan–ketgan vaqti, tepada 🍽 abed
+- Sozlamalar → Avtomatik xabarlar: yoqish/o'chirish va soatlar. Jadvallar `daily_asks`, `attendance` (0026)
 
 ## Kelishuvlar
 - Javoblar o'zbek tilida

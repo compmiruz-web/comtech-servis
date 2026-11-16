@@ -62,3 +62,36 @@ export const CATS: Record<string, string> = {
   ijara: 'Ijara', oylik: 'Oylik / avans', boshqa: 'Boshqa',
 };
 export const PAYS: Record<string, string> = { naqd: 'Naqd', karta: 'Karta', otkazma: "O'tkazma" };
+
+// ===== Kunlik so'rovlar: abed va davomat (tick ham, tg-bot ham ishlatadi) =====
+export const hhmm = (t: string | null) => t ? new Date(t).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }) : '';
+export const ABED_KB = { inline_keyboard: [
+  [1, 2, 3, 4, 5].map((n) => ({ text: String(n), callback_data: `ab:${n}` })),
+  [6, 7, 8, 9, 10].map((n) => ({ text: String(n), callback_data: `ab:${n}` })),
+  [{ text: "🚫 Bugun abed yo'q", callback_data: 'ab:0' }],
+] };
+/** Davomat xabari: kind = keldi | ketdi; workers = faol xodimlar; att = shu kun yozuvlari */
+export function attMsg(kind: string, workers: any[], att: any[], cnt = 1) {
+  const A = Object.fromEntries(att.map((a) => [a.user_id, a]));
+  const lines = workers.map((w) => {
+    const a = A[w.id] || {};
+    if (a.off) return `🏖 ${w.name} — bugun yo'q`;
+    if (kind === 'keldi') return a.came_at ? `✅ ${w.name} — ${hhmm(a.came_at)} da keldi` : `⏳ ${w.name} — ?`;
+    if (a.left_at) return `🚪 ${w.name} — ${a.came_at ? hhmm(a.came_at) : '?'}–${hhmm(a.left_at)}`;
+    if (!a.came_at) return `⏳ ${w.name} — kelgani belgilanmagan, ketdi?`;
+    return a.left_at ? `🚪 ${w.name} — ${hhmm(a.came_at)}–${hhmm(a.left_at)}` : `⏳ ${w.name} — ${hhmm(a.came_at)} da kelgan, ketdi?`;
+  });
+  const pending = workers.filter((w) => { const a = A[w.id] || {}; return kind === 'keldi' ? !a.came_at && !a.off : !a.left_at && !a.off; });
+  const head = kind === 'keldi' ? '🕘 Ishga nechida keldingiz?' : '🕖 Ishdan nechida ketyapsiz?';
+  const text = [head, '', ...lines, '',
+    pending.length ? (kind === 'keldi' ? 'Ismingiz tugmasini bosing (hozirgi vaqt yoziladi) yoki shu xabarga javob qilib yozing: "Aziz 09:10"' : 'Ketayotganda ismingiz tugmasini bosing yoki javob qilib yozing: "Aziz 19:30"') : '✅ Hammasi belgilandi',
+    ...(cnt > 1 && pending.length ? [`⚠️ ${cnt}-marta so'ralyapti`] : [])].join('\n');
+  const kb = pending.map((w) => kind === 'keldi'
+    ? [{ text: `✅ ${w.name} keldi`, callback_data: `at:c:${w.id}` }, { text: `🏖 ${w.name} yo'q`, callback_data: `at:o:${w.id}` }]
+    : [{ text: `🚪 ${w.name} ketdi`, callback_data: `at:l:${w.id}` }]);
+  return { text, reply_markup: { inline_keyboard: kb }, pending: pending.length };
+}
+export async function staffList(db: any) {
+  const { data } = await db.from('profiles').select('id,name,role,active').eq('active', true).neq('role', 'owner').order('created_at');
+  return data || [];
+}

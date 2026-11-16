@@ -65,6 +65,39 @@ export const CATS: Record<string, string> = {
 };
 export const PAYS: Record<string, string> = { naqd: 'Naqd', karta: 'Karta', otkazma: "O'tkazma" };
 
+// ===== Kunlik so'rovlar: abed va davomat (tick ham, tg-bot ham ishlatadi) =====
+export const hhmm = (t: string | null) => t ? new Date(t).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }) : '';
+export const ABED_KB = { inline_keyboard: [
+  [1, 2, 3, 4, 5].map((n) => ({ text: String(n), callback_data: `ab:${n}` })),
+  [6, 7, 8, 9, 10].map((n) => ({ text: String(n), callback_data: `ab:${n}` })),
+  [{ text: "🚫 Bugun abed yo'q", callback_data: 'ab:0' }],
+] };
+/** Davomat xabari: kind = keldi | ketdi; workers = faol xodimlar; att = shu kun yozuvlari */
+export function attMsg(kind: string, workers: any[], att: any[], cnt = 1) {
+  const A = Object.fromEntries(att.map((a) => [a.user_id, a]));
+  const lines = workers.map((w) => {
+    const a = A[w.id] || {};
+    if (a.off) return `🏖 ${w.name} — bugun yo'q`;
+    if (kind === 'keldi') return a.came_at ? `✅ ${w.name} — ${hhmm(a.came_at)} da keldi` : `⏳ ${w.name} — ?`;
+    if (a.left_at) return `🚪 ${w.name} — ${a.came_at ? hhmm(a.came_at) : '?'}–${hhmm(a.left_at)}`;
+    if (!a.came_at) return `⏳ ${w.name} — kelgani belgilanmagan, ketdi?`;
+    return a.left_at ? `🚪 ${w.name} — ${hhmm(a.came_at)}–${hhmm(a.left_at)}` : `⏳ ${w.name} — ${hhmm(a.came_at)} da kelgan, ketdi?`;
+  });
+  const pending = workers.filter((w) => { const a = A[w.id] || {}; return kind === 'keldi' ? !a.came_at && !a.off : !a.left_at && !a.off; });
+  const head = kind === 'keldi' ? '🕘 Ishga nechida keldingiz?' : '🕖 Ishdan nechida ketyapsiz?';
+  const text = [head, '', ...lines, '',
+    pending.length ? (kind === 'keldi' ? 'Ismingiz tugmasini bosing (hozirgi vaqt yoziladi) yoki shu xabarga javob qilib yozing: "Aziz 09:10"' : 'Ketayotganda ismingiz tugmasini bosing yoki javob qilib yozing: "Aziz 19:30"') : '✅ Hammasi belgilandi',
+    ...(cnt > 1 && pending.length ? [`⚠️ ${cnt}-marta so'ralyapti`] : [])].join('\n');
+  const kb = pending.map((w) => kind === 'keldi'
+    ? [{ text: `✅ ${w.name} keldi`, callback_data: `at:c:${w.id}` }, { text: `🏖 ${w.name} yo'q`, callback_data: `at:o:${w.id}` }]
+    : [{ text: `🚪 ${w.name} ketdi`, callback_data: `at:l:${w.id}` }]);
+  return { text, reply_markup: { inline_keyboard: kb }, pending: pending.length };
+}
+export async function staffList(db: any) {
+  const { data } = await db.from('profiles').select('id,name,role,active').eq('active', true).neq('role', 'owner').order('created_at');
+  return data || [];
+}
+
 // Telegram bot webhook.
 // Mijoz: /start -> raqamini yuboradi -> qurilmasi tayyor bo'lganda shu chatga xabar keladi.
 //        /holat yoki "📋 Qurilmalarim" -> o'z qurilmalari holati.
@@ -146,6 +179,31 @@ async function talonInfo(db: Db, chat: number, talon: number) {
   return { text: lines.join('\n'), reply_markup: r.status === 'tayyor' && !r.pickup ? readyButtons(r.talon) : undefined };
 }
 
+
+// ===== Kunlik so'rovlar: abed va davomat =====
+const whoOf = (f: any) => [f?.first_name, f?.last_name].filter(Boolean).join(' ') || f?.username || 'xodim';
+async function abedSet(db: Db, s: any, day: string, msgId: number, n: number, who: string) {
+  await db.from('daily_asks').upsert({ day, kind: 'abed', answer: { n }, answered_by: who, answered_at: new Date().toISOString(), next_at: null });
+  await tg('editMessageText', { chat_id: s.tg.group, message_id: msgId,
+    text: n ? `🍽 Bugun abed: ${n} kishi ✅
+(${who}, ${hhmm(new Date().toISOString())})` : `🍽 Bugun abed yo'q ✅
+(${who}, ${hhmm(new Date().toISOString())})` }).catch(() => {});
+}
+async function attRefresh(db: Db, s: any, day: string, kind: string, msgId: number) {
+  const workers = await staffList(db);
+  const { data: att } = await db.from('attendance').select('*').eq('day', day);
+  const { data: r } = await db.from('daily_asks').select('cnt').eq('day', day).eq('kind', kind).maybeSingle();
+  const mm = attMsg(kind, workers, att || [], r?.cnt || 1);
+  await tg('editMessageText', { chat_id: s.tg.group, message_id: msgId, text: mm.text, reply_markup: mm.reply_markup }).catch(() => {});
+  if (!mm.pending) await db.from('daily_asks').upsert({ day, kind, answered_at: new Date().toISOString(), next_at: null });
+}
+/** "09:10" yoki "9.10" → shu kunning ISO vaqti (Toshkent) */
+function hmIso(day: string, t: string) {
+  const m = t.match(/(\d{1,2})[:.](\d{2})/); if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2]); if (h > 23 || mi > 59) return null;
+  return new Date(`${day}T${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:00+05:00`).toISOString();
+}
+
 Deno.serve(async (req) => {
   const db = admin();
   const { data: okSecret } = await db.rpc('secret_ok', { p_name: 'tg_webhook_secret', p_val: req.headers.get('x-telegram-bot-api-secret-token') || '' });
@@ -188,6 +246,40 @@ Deno.serve(async (req) => {
         await tg('editMessageText', { chat_id: chat, message_id: cq.message.message_id, text: adminCard(nr) + (act === 'tayyor' && r.status !== 'tayyor' ? '\n\n📨 Mijozga 5 daqiqa ichida xabar ketadi' : ''), reply_markup: adminButtons(talon, act) }).catch(() => {});
       } else {
         await tg('answerCallbackQuery', { callback_query_id: cq.id });
+      }
+    } catch (e) {
+      console.error(e);
+      await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "Xatolik, keyinroq urinib ko'ring" }).catch(() => {});
+    }
+    return json({ ok: true });
+  }
+
+  // Kunlik so'rov tugmalari: ab:<son> (abed), at:<c|o|l>:<xodim id> (keldi / yo'q / ketdi)
+  if (u.callback_query && /^(ab|at):/.test(String(u.callback_query.data || ''))) {
+    const cq = u.callback_query, chat = cq.message?.chat?.id, parts = String(cq.data).split(':');
+    try {
+      const s = await settings(db);
+      if (String(chat) !== String(s.tg?.group)) { await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Bu tugma faqat ishchi guruhda ishlaydi' }); return json({ ok: true }); }
+      const { day } = tashkentNow(), who = whoOf(cq.from);
+      if (parts[0] === 'ab') {
+        const n = Number(parts[1]);
+        await abedSet(db, s, day, cq.message.message_id, n, who);
+        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: n ? `Abed: ${n} kishi ✅` : "Abed yo'q ✅" });
+      } else {
+        const [, a, uid] = parts, now = new Date().toISOString();
+        const { data: ask } = await db.from('daily_asks').select('kind').eq('day', day).eq('msg_id', cq.message.message_id).maybeSingle();
+        const kind = ask?.kind || (a === 'l' ? 'ketdi' : 'keldi');
+        const { data: old } = await db.from('attendance').select('*').eq('day', day).eq('user_id', uid).maybeSingle();
+        const row: any = { day, user_id: uid };
+        if (a === 'c') Object.assign(row, { came_at: now, came_by: who, off: false });
+        if (a === 'o') Object.assign(row, { off: true, came_by: who });
+        if (a === 'l') Object.assign(row, { left_at: now, left_by: who });
+        if (a === 'c' && old?.came_at) { await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `Allaqachon belgilangan: ${hhmm(old.came_at)}` }); }
+        else {
+          const { error } = await db.from('attendance').upsert(row); if (error) throw error;
+          await tg('answerCallbackQuery', { callback_query_id: cq.id, text: a === 'o' ? "Bugun yo'q ✅" : `${hhmm(now)} ✅` });
+        }
+        await attRefresh(db, s, day, kind, cq.message.message_id);
       }
     } catch (e) {
       console.error(e);
@@ -295,6 +387,27 @@ Deno.serve(async (req) => {
   try {
     if (text.startsWith('/id')) {
       await tg('sendMessage', { chat_id: chat, text: `Bu chat ID: ${chat}\nUni dasturdagi Sozlamalar → Telegram bo'limiga yozing.` });
+    } else if (m.reply_to_message?.from?.is_bot && /^(🍽 Bugun abedga|🕘 Ishga nechida|🕖 Ishdan nechida)/.test(m.reply_to_message.text || '')) {
+      // Kunlik so'rovga javob: "5" (abed) yoki "Aziz 09:10" (davomat)
+      const s = await settings(db), { day } = tashkentNow(), who = whoOf(m.from), q = m.reply_to_message;
+      if (String(chat) === String(s.tg?.group)) {
+        if (q.text.startsWith('🍽')) {
+          const n = Number((text.match(/\d+/) || [])[0]);
+          if (/yo'?q|hech/i.test(text) || n === 0) await abedSet(db, s, day, q.message_id, 0, who);
+          else if (n > 0 && n < 100) await abedSet(db, s, day, q.message_id, n, who);
+          else await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: 'Sonini yozing, masalan: 5' });
+        } else {
+          const kind = q.text.startsWith('🕘') ? 'keldi' : 'ketdi', iso = hmIso(day, text);
+          const workers = await staffList(db), low = text.toLowerCase();
+          const w = workers.find((x: any) => low.includes(String(x.name).toLowerCase().split(' ')[0]));
+          if (!w || !iso) await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: `Ism va vaqtni yozing, masalan: "${workers[0]?.name || 'Aziz'} 09:10"` });
+          else {
+            await db.from('attendance').upsert(kind === 'keldi' ? { day, user_id: w.id, came_at: iso, came_by: who, off: false } : { day, user_id: w.id, left_at: iso, left_by: who });
+            await attRefresh(db, s, day, kind, q.message_id);
+            await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: `✅ ${w.name}: ${kind === 'keldi' ? 'keldi' : 'ketdi'} ${hhmm(iso)}` });
+          }
+        }
+      }
     } else if (m.reply_to_message?.from?.is_bot && /№(\d+) (ta'mir|yangi) narxini yozing/.test(m.reply_to_message.text || '')) {
       // Narx javobi: guruhda (Tayyor uchun) yoki rahbar shaxsiy chatda
       const s = await settings(db);

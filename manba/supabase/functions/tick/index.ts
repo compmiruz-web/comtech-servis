@@ -6,7 +6,7 @@
 // 5) Yangi tovarlarni Telegram kanallarga joylash
 // 6) Dushanba kuni haftalik, oyning 1-kuni oylik tahlil
 // 7) Ustaxona nazorati: qabul/diagnostikadagi qurilmalar bo'yicha guruhga so'rov (javob bo'lmasa har 30 daqiqada qayta)
-import { admin, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm } from '../_shared/common.ts';
+import { admin, ABED_KB, attMsg, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm } from '../_shared/common.ts';
 
 import XLSX from 'npm:xlsx-js-style@1.2.0';
 
@@ -42,6 +42,7 @@ Deno.serve(async (req) => {
     try { done.push(`low:${await lowStock(db, s)}`); } catch (e) { done.push('low-err:' + e); }
     try { done.push(`posted:${await channelPosts(db, s)}`); } catch (e) { done.push('post-err:' + e); }
     try { done.push(`asked:${await askRepairs(db, s, hm, force === 'diag')}`); } catch (e) { done.push('ask-err:' + e); }
+    try { const k = await dailyAsks(db, s, day, hm, force); if (k) done.push('daily:' + k); } catch (e) { done.push('daily-err:' + e); }
     const f = s.features || {};
     const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
     if (force === 'weekly' || (f.weekly !== false && dow === 1 && hm >= '09:00' && s.last_weekly !== day)) {
@@ -84,6 +85,7 @@ async function sendReport(db: Db, s: any, day: string) {
     `💸 Rasxod: ${d.exp_count} ta · ${fmt(d.expenses)} so'm`,
     ...(await vendDay(db, day)),
     ...Object.entries(d.by_cat || {}).map(([k, v]) => `    ${CATS[k] || k}: ${fmt(v)}`),
+    ...(await dailyLines(db, day).catch(() => [] as string[])),
     '', `💰 Kassa qoldig'i: ${fmt(d.cash)} so'm`,
   ];
   if (s.tg.profit) lines.push(`📈 Sof foyda: ${fmt(Number(d.profit) + Number(d.repair_income) - Number(d.expenses))} so'm`);
@@ -720,4 +722,54 @@ async function askRepairs(db: Db, s: any, hm: string, force: boolean) {
     n++;
   }
   return n;
+}
+
+
+// ===== Kunlik so'rovlar: abed (11:00 dan javob bo'lguncha), davomat (keldi / ketdi) =====
+async function dailyAsks(db: Db, s: any, day: string, hm: string, force: string | null) {
+  const f = s.features || {};
+  if (!s.tg?.group) return '';
+  const out: string[] = [];
+  const row = async (kind: string) => (await db.from('daily_asks').select('*').eq('day', day).eq('kind', kind).maybeSingle()).data;
+  const due = (r: any) => !r || (r.next_at && new Date(r.next_at) <= new Date());
+  const send = async (kind: string, r: any, text: string, kb: unknown) => {
+    if (r?.msg_id) await tg('deleteMessage', { chat_id: s.tg.group, message_id: r.msg_id }).catch(() => {});
+    const m = await tg('sendMessage', { chat_id: s.tg.group, text, reply_markup: kb });
+    await db.from('daily_asks').upsert({ day, kind, msg_id: m?.message_id || null, cnt: (r?.cnt || 0) + 1, next_at: new Date(Date.now() + ASK_EVERY_MIN * 60000).toISOString() });
+    out.push(kind);
+  };
+  if (f.lunchAsk !== false && (force === 'abed' || (hm >= (f.lunchFrom || '11:00') && hm < '16:00'))) {
+    const r = await row('abed');
+    if (!r?.answered_at && (force === 'abed' || due(r))) {
+      const cnt = (r?.cnt || 0) + 1;
+      await send('abed', r, ['🍽 Bugun abedga necha kishi?', '', 'Tugmani bosing yoki shu xabarga javob qilib son yozing (masalan: 5).',
+        ...(cnt > 1 ? ['', `⚠️ ${cnt}-marta so'ralyapti — javob berilmadi!`] : [])].join('\n'), ABED_KB);
+    }
+  }
+  if (f.attendAsk !== false) {
+    const plan: [string, string, string][] = [['keldi', f.attendFrom || '09:00', '14:00'], ['ketdi', f.leaveFrom || '18:00', '23:30']];
+    let workers: any[] | null = null;
+    for (const [kind, from, to] of plan) {
+      if (force !== kind && (hm < from || hm >= to)) continue;
+      const r = await row(kind);
+      if (r?.answered_at || (force !== kind && !due(r))) continue;
+      workers = workers || await staffList(db);
+      if (!workers.length) break;
+      const { data: att } = await db.from('attendance').select('*').eq('day', day);
+      const mm = attMsg(kind, workers, att || [], (r?.cnt || 0) + 1);
+      if (!mm.pending) { await db.from('daily_asks').upsert({ day, kind, answered_at: new Date().toISOString(), next_at: null }); continue; }
+      await send(kind, r, mm.text, mm.reply_markup);
+    }
+  }
+  return out.join(',');
+}
+async function dailyLines(db: Db, day: string) {
+  const { data: ab } = await db.from('daily_asks').select('answer').eq('day', day).eq('kind', 'abed').maybeSingle();
+  const workers = await staffList(db);
+  const { data: att } = await db.from('attendance').select('*').eq('day', day);
+  const A = Object.fromEntries((att || []).map((a: any) => [a.user_id, a]));
+  const out: string[] = [];
+  if (ab?.answer) out.push(Number(ab.answer.n) ? `🍽 Abed: ${ab.answer.n} kishi` : "🍽 Abed: yo'q");
+  if ((att || []).length) out.push('🕘 Davomat: ' + workers.map((w: any) => { const a = A[w.id]; return !a ? `${w.name} —` : a.off ? `${w.name} yo'q` : `${w.name} ${hhmm(a.came_at) || '?'}–${hhmm(a.left_at) || '…'}`; }).join(' · '));
+  return out;
 }
