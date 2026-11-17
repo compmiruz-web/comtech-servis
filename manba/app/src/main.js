@@ -865,6 +865,7 @@ function vXodimlar(){
     return `<tr><td class="who">${esc(u.name)}</td><td>${ROLES[u.role]}</td><td class="r num">${a}</td><td class="r num">${b}</td><td class="num">${esc(u.login||'')}${u.active?'':' <span class="chip bad" style="font-size:11px;padding:1px 8px">o\'chirilgan</span>'}</td>
     <td><div class="row" style="flex-wrap:nowrap">${u.role!=='owner'?`<button class="sm" data-view="${u.id}">Blokini ko'rish</button><button class="sm" data-setpin="${u.id}">Tahrirlash</button>${u.active?`<button class="sm ghost" data-active="0" data-u="${u.id}">O'chirish</button>`:`<button class="sm" data-active="1" data-u="${u.id}">Yoqish</button>`}`:''}</div></td></tr>`}).join('')}
   </tbody></table></div></section>
+  ${vDavomat()}
   <section class="panel"><h2>Ruxsatlar</h2>
   <div class="tbl"><table><thead><tr><th>Xodim</th><th>Rasxod kiritish</th><th>Oyligini ko'rish</th><th>Qarz kiritish</th><th>Vazvrat</th><th>Nasiya</th><th>Omborga kirim</th><th>Narx tushirish</th></tr></thead><tbody>
   ${S.users.filter(u=>u.role!=='owner'&&u.active).map(u=>`<tr><td>${esc(u.name)}</td>
@@ -1565,6 +1566,27 @@ function pExtraModal(id){
     ${last?`<p class="small muted full" style="margin:0">Kanalga oxirgi joylash: ${last.postedTs?dts(last.postedTs)+' ✅':last.error?'❌ '+esc(last.error):'navbatda — 5 daqiqa ichida joylanadi'}</p>`:''}</form>`);
 }
 
+/* Davomat: Telegram orqali keldi/ketdi — oy bo'yicha ishlagan soat */
+let davMon='';
+function vDavomat(){
+  const mon=davMon||today().slice(0,7), hm=t=>t?new Date(t).toLocaleTimeString('ru-RU',{timeZone:'Asia/Tashkent',hour:'2-digit',minute:'2-digit'}):'';
+  const mins=t=>{const d=new Date(new Date(t).toLocaleString('en-US',{timeZone:'Asia/Tashkent'}));return d.getHours()*60+d.getMinutes();};
+  const hmm=m=>m==null?'—':`${String(Math.floor(m/60)).padStart(2,'0')}:${String(Math.round(m%60)).padStart(2,'0')}`;
+  const dur=m=>`${Math.floor(m/60)} soat ${Math.round(m%60)} daq`;
+  const users=S.users.filter(u=>u.active);
+  const rows=users.map(u=>{const L=(S.att||[]).filter(a=>a.user_id===u.id&&a.day.startsWith(mon)), t=(S.att||[]).find(a=>a.user_id===u.id&&a.day===today());
+    const full=L.filter(a=>!a.off&&a.came_at&&a.left_at), min=full.reduce((x,a)=>x+Math.max(0,(Date.parse(a.left_at)-Date.parse(a.came_at))/60000),0);
+    const came=L.filter(a=>a.came_at).map(a=>mins(a.came_at)), left=L.filter(a=>a.left_at).map(a=>mins(a.left_at)), avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+    return `<tr><td class="who">${esc(u.name)}</td>
+      <td>${t?t.off?'🏖 yo\'q':`${hm(t.came_at)||'?'} – ${hm(t.left_at)||'…'}`:'—'}</td>
+      <td class="r num">${full.length}</td><td class="r num"><b>${dur(min)}</b></td><td class="r num">${hmm(avg(came))}</td><td class="r num">${hmm(avg(left))}</td>
+      <td class="r num">${L.filter(a=>a.off).length||''}</td><td class="r num">${L.filter(a=>!a.off&&a.came_at&&!a.left_at&&a.day!==today()).length||''}</td>
+      <td><input data-tgid="${u.id}" value="${esc(u.tgId||'')}" placeholder="Telegram ID" inputmode="numeric" style="width:130px;padding:6px 8px" class="num"></td></tr>`;}).join('');
+  const months=[...new Set([today().slice(0,7),...(S.att||[]).map(a=>a.day.slice(0,7))])].sort().reverse();
+  return `<section class="panel"><h2>🕘 Davomat · ishlagan vaqt <select id="davMon" style="width:auto;margin-left:auto">${months.map(m=>`<option ${m===mon?'selected':''}>${m}</option>`).join('')}</select></h2>
+  <div class="tbl"><table><thead><tr><th>Xodim</th><th>Bugun</th><th class="r">To'liq kun</th><th class="r">Ishlagan</th><th class="r">O'rt. keldi</th><th class="r">O'rt. ketdi</th><th class="r">Yo'q</th><th class="r">Ketish yozilmagan</th><th>Telegram ID</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="small muted" style="margin:8px 0 0">Guruhda 09:30 va 13:00 da "nechida keldingiz?", 19:00 da "nechida ketyapsiz?" so'raladi (har kimga alohida). Xodim o'zi istalgan vaqtda <b>/kelish</b>, <b>/ketish</b>, <b>/davomat</b> yozishi mumkin. Telegram ID'ni xodim botga /id yozib biladi.</p></section>`;
+}
 /* Sozlamalar: avtomatik xabarlar va kanallar */
 function featPanel(){
   const f=FT(), sl=lineKeys().filter(k=>k!=='servis'), ck='class="full row" style="text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg);flex-wrap:nowrap;align-items:flex-start"';
@@ -1577,9 +1599,8 @@ function featPanel(){
     <label>gacha<input id="ft_askTo" type="time" value="${esc(f.askTo||'20:00')}"></label>
     <label ${ck}><input type="checkbox" id="ft_lunch" ${f.lunchAsk!==false?'checked':''} style="width:auto"> Har kuni guruhga "🍽 Bugun abedga necha kishi?" (javob bo'lmaguncha har 30 daqiqada)</label>
     <label>Abed so'rovi soat<input id="ft_lunchFrom" type="time" value="${esc(f.lunchFrom||'11:00')}"></label>
-    <label ${ck}><input type="checkbox" id="ft_att" ${f.attendAsk!==false?'checked':''} style="width:auto"> Davomat: guruhda har xodimdan "nechida keldingiz?" va "nechida ketyapsiz?" (belgilamaganlar uchun har 30 daqiqada)</label>
-    <label>Kelish so'rovi soat<input id="ft_attFrom" type="time" value="${esc(f.attendFrom||'09:00')}"></label>
-    <label>Ketish so'rovi soat<input id="ft_leaveFrom" type="time" value="${esc(f.leaveFrom||'18:00')}"></label>
+    <label ${ck}><input type="checkbox" id="ft_att" ${f.attendAsk!==false?'checked':''} style="width:auto"> Davomat: guruhda har bir xodimga alohida "soat nechida keldingiz?" va "nechida ketyapsiz?" (xodim shaxsiy Telegramiga bugungi vaqti va oy jami keladi)</label>
+    ${(()=>{const sl=f.attSlots||[['09:30','keldi'],['13:00','keldi'],['19:00','ketdi']];return `<label>1-so'rov (keldi)<input id="ft_s1" type="time" value="${esc(sl[0]?.[0]||'09:30')}"></label><label>2-so'rov (keldi)<input id="ft_s2" type="time" value="${esc(sl[1]?.[0]||'13:00')}"></label><label>3-so'rov (ketdi)<input id="ft_s3" type="time" value="${esc(sl[2]?.[0]||'19:00')}"></label>`;})()}
     <label ${ck}><input type="checkbox" id="ft_week" ${f.weekly!==false?'checked':''} style="width:auto"> Har dushanba 09:00 da haftalik tahlil (guruhga va shu yerga)</label>
     <label ${ck}><input type="checkbox" id="ft_month" ${f.monthly!==false?'checked':''} style="width:auto"> Har oyning 1-kuni 09:00 da oylik tahlil</label>
     <label ${ck}><input type="checkbox" id="ft_post" ${f.autoPost?'checked':''} style="width:auto"> Kirim qilingan yangi tovar Telegram kanalga avtomatik joylansin (rasm, narx, kafolat bilan)</label>
@@ -1769,7 +1790,7 @@ async function refresh() {
     mods: st.mods, tg: st.tg, printers: st.printers, features: st.features || {},
     users: profs.map((p) => ({
       id: p.id, name: p.name, login: p.login, role: p.role, active: p.active,
-      canExpense: p.can_expense, seeSalary: p.see_salary, canDebt: p.can_debt, canReturn: p.can_return, canCredit: p.can_credit, canStock: p.can_stock, canDiscount: p.can_discount,
+      canExpense: p.can_expense, seeSalary: p.see_salary, canDebt: p.can_debt, canReturn: p.can_return, canCredit: p.can_credit, canStock: p.can_stock, canDiscount: p.can_discount, tgId: p.tg_id || '',
       oklad: +(payMap[p.id]?.oklad || 0), kpi: +(payMap[p.id]?.kpi || 0), kpiBase: payMap[p.id]?.kpi_base || 'foyda', fixedKpi: payMap[p.id]?.fixed_kpi || {},
     })),
     products: prods.map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, line: p.line, qty: p.qty, sellUsd: +p.sell_usd, sellUzs: p.sell_uzs == null ? null : +p.sell_uzs, lastIn: ms(p.last_in || p.created_at), costUsd: costMap[p.id] ?? 0,
@@ -2098,7 +2119,7 @@ document.addEventListener('submit', async (e) => {
     if (id === 'featF') {
       const f = { ...(S.features || {}) }, sl = lineKeys().filter((k) => k !== 'servis');
       f.lowStock = document.getElementById('ft_low').checked; f.weekly = document.getElementById('ft_week').checked; f.monthly = document.getElementById('ft_month').checked; f.autoPost = document.getElementById('ft_post').checked;
-      f.diagAsk = document.getElementById('ft_diag').checked; f.lunchAsk = document.getElementById('ft_lunch').checked; f.lunchFrom = v('ft_lunchFrom') || '11:00'; f.attendAsk = document.getElementById('ft_att').checked; f.attendFrom = v('ft_attFrom') || '09:00'; f.leaveFrom = v('ft_leaveFrom') || '18:00'; f.askFrom = v('ft_askFrom') || '09:00'; f.askTo = v('ft_askTo') || '20:00';
+      f.diagAsk = document.getElementById('ft_diag').checked; f.lunchAsk = document.getElementById('ft_lunch').checked; f.lunchFrom = v('ft_lunchFrom') || '11:00'; f.attendAsk = document.getElementById('ft_att').checked; f.attSlots = [[v('ft_s1') || '09:30', 'keldi'], [v('ft_s2') || '13:00', 'keldi'], [v('ft_s3') || '19:00', 'ketdi']].filter(([t]) => t); f.askFrom = v('ft_askFrom') || '09:00'; f.askTo = v('ft_askTo') || '20:00';
       f.minQty = Object.fromEntries(sl.map((k) => [k, Math.max(0, Math.round(+v('ft_min_' + k) || 0))]).filter(([, n]) => n > 0));
       f.channels = Object.fromEntries(sl.map((k) => { let c = v('ft_ch_' + k).replace(/^https?:\/\/t\.me\//, ''); if (c && !/^-?\d+$/.test(c) && !c.startsWith('@')) c = '@' + c; return [k, c]; }).filter(([, c]) => c));
       f.warranty = Object.fromEntries(lineKeys().map((k) => [k, { n: Math.max(0, Math.round(+v('ft_wn_' + k) || 0)), u: v('ft_wu_' + k) || 'oy' }]));
@@ -2249,6 +2270,8 @@ document.addEventListener('change', async (e) => {
     if (t.id === 'pay') { payMode = t.value; render(); }
     if (t.id === 'ns_phone' || t.id === 'ns_pre') keepScroll(render);
     if (t.id === 'saleDate') { saleDate = t.value && t.value <= today() ? t.value : today(); render(); }
+    if (t.id === 'davMon') { davMon = t.value; keepScroll(render); }
+    if (t.dataset.tgid) { const v = t.value.replace(/\D/g, ''); await act(() => must(db.from('profiles').update({ tg_id: v ? Number(v) : null }).eq('id', t.dataset.tgid)), v ? 'Telegram ID saqlandi' : "Telegram ID o'chirildi"); }
     if (t.id === 'kaDay') { const d = t.value && t.value <= today() ? t.value : today(); await loadDay(d); kaDay = d; kaOpen = null; keepScroll(render); }
     if (t.id === 'histDay') { const d = t.value && t.value <= today() ? t.value : today(); await loadDay(d); histDay = d; render(); }
     if (t.id === 'rt_item') { const o = t.selectedOptions[0]; const q = document.getElementById('rt_qty'); q.max = o.dataset.left; if (+q.value > +o.dataset.left) q.value = o.dataset.left; }

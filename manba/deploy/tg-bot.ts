@@ -94,8 +94,53 @@ export function attMsg(kind: string, workers: any[], att: any[], cnt = 1) {
   return { text, reply_markup: { inline_keyboard: kb }, pending: pending.length };
 }
 export async function staffList(db: any) {
-  const { data } = await db.from('profiles').select('id,name,role,active').eq('active', true).neq('role', 'owner').order('created_at');
-  return data || [];
+  // Telegram ID'si bog'langan faol xodimlar (rahbar ham); hech kim bog'lanmagan bo'lsa — rahbardan boshqa faollar
+  const { data } = await db.from('profiles').select('id,name,role,active,tg_id').eq('active', true).order('created_at');
+  const all = data || [], linked = all.filter((p: any) => p.tg_id);
+  return linked.length ? linked : all.filter((p: any) => p.role !== 'owner');
+}
+export const escH = (t: string) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const durTxt = (min: number) => `${Math.floor(min / 60)} soat ${Math.round(min % 60)} daqiqa`;
+const mention = (w: any) => w.tg_id ? `<a href="tg://user?id=${w.tg_id}">${escH(w.name)}</a>` : `<b>${escH(w.name)}</b>`;
+/** Har bir xodimga alohida so'rov (guruhda, ismi bilan belgilanadi). kind: keldi | ketdi */
+export function attPrompt(kind: string, w: any, a: any = {}) {
+  if (kind === 'keldi') return {
+    text: `👤 ${mention(w)}, ishga soat nechida keldingiz?\n\n"✅ Hozir keldim" — hozirgi vaqt yoziladi. Boshqa vaqt bo'lsa shu xabarga javob qilib yozing, masalan: 09:15`,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: [[{ text: '✅ Hozir keldim', callback_data: `at:c:${w.id}` }, { text: '⏰ Vaqtni yozaman', callback_data: `at:tc:${w.id}` }],
+      [{ text: "🏖 Bugun ishda emasman", callback_data: `at:o:${w.id}` }]] },
+  };
+  return {
+    text: `👤 ${mention(w)}, ishdan soat nechida ketyapsiz?${a.came_at ? `\nKelgan vaqtingiz: ${hhmm(a.came_at)}` : ''}\n\n"🚪 Hozir ketyapman" — hozirgi vaqt yoziladi. Boshqa vaqt bo'lsa shu xabarga javob qilib yozing, masalan: 19:10`,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: [[{ text: '🚪 Hozir ketyapman', callback_data: `at:l:${w.id}` }, { text: '⏰ Vaqtni yozaman', callback_data: `at:tl:${w.id}` }]] },
+  };
+}
+/** Belgilangandan keyingi matn */
+export function attDoneText(w: any, a: any) {
+  if (a.off) return `🏖 ${escH(w.name)} — bugun ishda emas`;
+  if (a.left_at) return `🚪 ${escH(w.name)} — ${a.came_at ? hhmm(a.came_at) : '?'} – ${hhmm(a.left_at)}${a.came_at ? ` · ${durTxt((Date.parse(a.left_at) - Date.parse(a.came_at)) / 60000)}` : ''}`;
+  return `✅ ${escH(w.name)} — ${hhmm(a.came_at)} da keldi`;
+}
+/** Oy bo'yicha ishlagan vaqt (daqiqa) */
+export async function monthAtt(db: any, uid: string, day: string) {
+  const m = day.slice(0, 7);
+  const { data } = await db.from('attendance').select('*').eq('user_id', uid).gte('day', m + '-01').lte('day', m + '-31');
+  let min = 0, days = 0, open = 0;
+  for (const a of data || []) { if (a.off) continue; if (a.came_at && a.left_at) { min += Math.max(0, (Date.parse(a.left_at) - Date.parse(a.came_at)) / 60000); days++; } else if (a.came_at) open++; }
+  return { min, days, open };
+}
+const OYLAR = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+/** Xodimning shaxsiy Telegramiga: bugungi kelish/ketish va oy jami */
+export async function attDM(db: any, w: any, day: string, a: any) {
+  if (!w.tg_id) return;
+  const mo = await monthAtt(db, w.id, day);
+  const lines = [`🗓 ${dmy(day)} — davomat`,
+    a.off ? "🏖 Bugun ishda emassiz" : `✅ Keldingiz: ${a.came_at ? hhmm(a.came_at) : '—'}`,
+    ...(a.left_at ? [`🚪 Ketdingiz: ${hhmm(a.left_at)}`] : []),
+    ...(a.came_at && a.left_at ? [`⏱ Bugun: ${durTxt((Date.parse(a.left_at) - Date.parse(a.came_at)) / 60000)}`] : []),
+    '', `📊 ${OYLAR[Number(day.slice(5, 7)) - 1]}: ${mo.days} kun, ${durTxt(mo.min)}`];
+  await tg('sendMessage', { chat_id: w.tg_id, text: lines.join('\n') }).catch(() => {});
 }
 
 // Telegram bot webhook.
@@ -199,9 +244,32 @@ async function attRefresh(db: Db, s: any, day: string, kind: string, msgId: numb
 }
 /** "09:10" yoki "9.10" → shu kunning ISO vaqti (Toshkent) */
 function hmIso(day: string, t: string) {
-  const m = t.match(/(\d{1,2})[:.](\d{2})/); if (!m) return null;
-  const h = Number(m[1]), mi = Number(m[2]); if (h > 23 || mi > 59) return null;
+  const m = t.match(/(\d{1,2})\s*[:.\s]\s*(\d{2})/) || t.match(/^\s*(\d{1,2})()\s*$/); if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2] || 0); if (h > 23 || mi > 59) return null;
   return new Date(`${day}T${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:00+05:00`).toISOString();
+}
+
+/** Davomatni yozish (tugma yoki javob), guruhdagi so'rovni yangilash, shaxsiy Telegramga xabar */
+async function attSave(db: Db, s: any, day: string, w: any, what: string, iso: string, who: string, msgId?: number, chatId?: unknown) {
+  const { data: old } = await db.from('attendance').select('*').eq('day', day).eq('user_id', w.id).maybeSingle();
+  const row: any = { day, user_id: w.id };
+  if (what === 'keldi') Object.assign(row, { came_at: iso, came_by: who, off: false });
+  if (what === 'ketdi') Object.assign(row, { left_at: iso, left_by: who });
+  if (what === 'off') Object.assign(row, { off: true, came_by: who, came_at: null, left_at: null });
+  const { error } = await db.from('attendance').upsert(row);
+  if (error) throw error;
+  const a = { ...(old || {}), ...row };
+  // guruhdagi shu xodimning so'rov xabari(lar)ini yakunlash
+  const kinds = what === 'ketdi' ? ['ketdi'] : what === 'off' ? ['keldi', 'ketdi'] : ['keldi'];
+  for (const k of kinds) {
+    const { data: p } = await db.from('daily_asks').select('msg_id').eq('day', day).eq('kind', `p:${k}:${w.id}`).maybeSingle();
+    if (p?.msg_id) await tg('editMessageText', { chat_id: s.tg.group, message_id: p.msg_id, text: attDoneText(w, a), parse_mode: 'HTML' }).catch(() => {});
+    if (msgId && k === kinds[0] && !(p?.msg_id === msgId && String(chatId ?? s.tg.group) === String(s.tg.group)))
+      await tg('editMessageText', { chat_id: chatId ?? s.tg.group, message_id: msgId, text: attDoneText(w, a), parse_mode: 'HTML' }).catch(() => {});
+    await db.from('daily_asks').upsert({ day, kind: `p:${k}:${w.id}`, answered_at: new Date().toISOString(), answered_by: who });
+  }
+  await attDM(db, w, day, a);
+  return { msg: what === 'off' ? "Bugun ishda emas ✅" : `${what === 'keldi' ? 'Keldi' : 'Ketdi'}: ${hhmm(iso)} ✅`, a };
 }
 
 Deno.serve(async (req) => {
@@ -259,7 +327,7 @@ Deno.serve(async (req) => {
     const cq = u.callback_query, chat = cq.message?.chat?.id, parts = String(cq.data).split(':');
     try {
       const s = await settings(db);
-      if (String(chat) !== String(s.tg?.group)) { await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Bu tugma faqat ishchi guruhda ishlaydi' }); return json({ ok: true }); }
+      if (String(chat) !== String(s.tg?.group) && !(parts[0] === 'at' && cq.message?.chat?.type === 'private')) { await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Bu tugma faqat ishchi guruhda ishlaydi' }); return json({ ok: true }); }
       const { day } = tashkentNow(), who = whoOf(cq.from);
       if (parts[0] === 'ab') {
         const n = Number(parts[1]);
@@ -268,18 +336,31 @@ Deno.serve(async (req) => {
       } else {
         const [, a, uid] = parts, now = new Date().toISOString();
         const { data: ask } = await db.from('daily_asks').select('kind').eq('day', day).eq('msg_id', cq.message.message_id).maybeSingle();
-        const kind = ask?.kind || (a === 'l' ? 'ketdi' : 'keldi');
-        const { data: old } = await db.from('attendance').select('*').eq('day', day).eq('user_id', uid).maybeSingle();
-        const row: any = { day, user_id: uid };
-        if (a === 'c') Object.assign(row, { came_at: now, came_by: who, off: false });
-        if (a === 'o') Object.assign(row, { off: true, came_by: who });
-        if (a === 'l') Object.assign(row, { left_at: now, left_by: who });
-        if (a === 'c' && old?.came_at) { await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `Allaqachon belgilangan: ${hhmm(old.came_at)}` }); }
-        else {
-          const { error } = await db.from('attendance').upsert(row); if (error) throw error;
-          await tg('answerCallbackQuery', { callback_query_id: cq.id, text: a === 'o' ? "Bugun yo'q ✅" : `${hhmm(now)} ✅` });
+        if (ask?.kind === 'keldi' || ask?.kind === 'ketdi') {
+          // eski umumiy xabar (bitta xabarda hamma)
+          const row: any = { day, user_id: uid };
+          if (a === 'c') Object.assign(row, { came_at: now, came_by: who, off: false });
+          if (a === 'o') Object.assign(row, { off: true, came_by: who });
+          if (a === 'l') Object.assign(row, { left_at: now, left_by: who });
+          await db.from('attendance').upsert(row);
+          await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `${hhmm(now)} ✅` });
+          await attRefresh(db, s, day, ask.kind, cq.message.message_id);
+        } else {
+          const workers = await staffList(db), w = workers.find((x: any) => x.id === uid);
+          if (!w) { await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Xodim topilmadi' }); return json({ ok: true }); }
+          if (w.tg_id && String(w.tg_id) !== String(cq.from?.id) && !isAdmin(s, cq.from?.id)) {
+            await tg('answerCallbackQuery', { callback_query_id: cq.id, show_alert: true, text: `Bu so'rov ${w.name} uchun. O'zingiz uchun /kelish yoki /ketish yozing.` });
+            return json({ ok: true });
+          }
+          if (a === 'tc' || a === 'tl') {
+            await tg('answerCallbackQuery', { callback_query_id: cq.id });
+            await tg('sendMessage', { chat_id: chat, reply_to_message_id: cq.message.message_id, text: `⏰ ${w.name}, ${a === 'tc' ? 'ishga soat nechida keldingiz' : 'ishdan soat nechida ketyapsiz'}? Shu xabarga javob qilib yozing, masalan: ${a === 'tc' ? '09:15' : '19:10'}`,
+              reply_markup: { force_reply: true, selective: true, input_field_placeholder: a === 'tc' ? '09:15' : '19:10' } });
+            return json({ ok: true });
+          }
+          const x = await attSave(db, s, day, w, a === 'c' ? 'keldi' : a === 'l' ? 'ketdi' : 'off', now, who, cq.message.message_id, chat);
+          await tg('answerCallbackQuery', { callback_query_id: cq.id, text: x.msg });
         }
-        await attRefresh(db, s, day, kind, cq.message.message_id);
       }
     } catch (e) {
       console.error(e);
@@ -387,6 +468,38 @@ Deno.serve(async (req) => {
   try {
     if (text.startsWith('/id')) {
       await tg('sendMessage', { chat_id: chat, text: `Bu chat ID: ${chat}\nUni dasturdagi Sozlamalar → Telegram bo'limiga yozing.` });
+    } else if (/^\/(kelish|ketish|davomat)(@\w+)?$/i.test(text)) {
+      // Xodim o'zi: /kelish, /ketish (guruhda yoki botda), /davomat — oy jami
+      const s = await settings(db), { day } = tashkentNow(), cmd = text.slice(1).split('@')[0].toLowerCase();
+      const workers = await staffList(db), w = workers.find((x: any) => String(x.tg_id) === String(m.from?.id));
+      if (!w) await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: `Telegram ID'ingiz (${m.from?.id}) dasturdagi xodimga bog'lanmagan. Rahbarga ayting.` });
+      else if (cmd === 'davomat') {
+        const mo = await monthAtt(db, w.id, day), { data: a } = await db.from('attendance').select('*').eq('day', day).eq('user_id', w.id).maybeSingle();
+        await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: `👤 ${w.name}\nBugun: ${a?.off ? 'ishda emas' : `${a?.came_at ? hhmm(a.came_at) : '—'} – ${a?.left_at ? hhmm(a.left_at) : '…'}`}\n📊 Shu oy: ${mo.days} kun, ${durTxt(mo.min)}${mo.open ? `\n⚠️ ${mo.open} kunda ketish vaqti yozilmagan` : ''}` });
+      } else {
+        const k = cmd === 'kelish' ? 'keldi' : 'ketdi', { data: a } = await db.from('attendance').select('*').eq('day', day).eq('user_id', w.id).maybeSingle();
+        const msg = await tg('sendMessage', { chat_id: chat, ...attPrompt(k, w, a || {}) });
+        if (String(chat) === String(s.tg?.group)) {
+          const pk = `p:${k}:${w.id}`, { data: old } = await db.from('daily_asks').select('msg_id').eq('day', day).eq('kind', pk).maybeSingle();
+          if (old?.msg_id) await tg('deleteMessage', { chat_id: chat, message_id: old.msg_id }).catch(() => {});
+          await db.from('daily_asks').upsert({ day, kind: pk, msg_id: msg?.message_id || null, answered_at: null });
+        }
+      }
+    } else if (m.reply_to_message?.from?.is_bot && /(ishga soat nechida keldingiz|ishdan soat nechida ketyapsiz)\?/.test(m.reply_to_message.text || '')) {
+      // Shaxsiy so'rovga javob: vaqt (09:15)
+      const s = await settings(db), { day } = tashkentNow(), q = m.reply_to_message, who = whoOf(m.from);
+      const k = q.text.includes('keldingiz') ? 'keldi' : 'ketdi', iso = hmIso(day, text);
+      const workers = await staffList(db), qt = q.text.replace(/^[^\p{L}]+/u, '').toLowerCase();
+      const w = workers.find((x: any) => qt.startsWith(String(x.name).toLowerCase())) || workers.find((x: any) => String(x.tg_id) === String(m.from?.id));
+      if (!w) { /* noma'lum */ }
+      else if (w.tg_id && String(w.tg_id) !== String(m.from?.id) && !isAdmin(s, m.from?.id)) await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: `Bu so'rov ${w.name} uchun.` });
+      else if (!iso) await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: 'Vaqtni yozing, masalan: 09:15' });
+      else {
+        const isPrompt = q.text.startsWith('👤');
+        const x = await attSave(db, s, day, w, k, iso, who, isPrompt ? q.message_id : undefined, chat);
+        if (!isPrompt) await tg('deleteMessage', { chat_id: chat, message_id: q.message_id }).catch(() => {});
+        await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: `✅ ${w.name}: ${x.msg}` });
+      }
     } else if (m.reply_to_message?.from?.is_bot && /^(🍽 Bugun abedga|🕘 Ishga nechida|🕖 Ishdan nechida)/.test(m.reply_to_message.text || '')) {
       // Kunlik so'rovga javob: "5" (abed) yoki "Aziz 09:10" (davomat)
       const s = await settings(db), { day } = tashkentNow(), who = whoOf(m.from), q = m.reply_to_message;

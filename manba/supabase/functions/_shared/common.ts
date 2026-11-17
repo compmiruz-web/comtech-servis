@@ -92,6 +92,51 @@ export function attMsg(kind: string, workers: any[], att: any[], cnt = 1) {
   return { text, reply_markup: { inline_keyboard: kb }, pending: pending.length };
 }
 export async function staffList(db: any) {
-  const { data } = await db.from('profiles').select('id,name,role,active').eq('active', true).neq('role', 'owner').order('created_at');
-  return data || [];
+  // Telegram ID'si bog'langan faol xodimlar (rahbar ham); hech kim bog'lanmagan bo'lsa — rahbardan boshqa faollar
+  const { data } = await db.from('profiles').select('id,name,role,active,tg_id').eq('active', true).order('created_at');
+  const all = data || [], linked = all.filter((p: any) => p.tg_id);
+  return linked.length ? linked : all.filter((p: any) => p.role !== 'owner');
+}
+export const escH = (t: string) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const durTxt = (min: number) => `${Math.floor(min / 60)} soat ${Math.round(min % 60)} daqiqa`;
+const mention = (w: any) => w.tg_id ? `<a href="tg://user?id=${w.tg_id}">${escH(w.name)}</a>` : `<b>${escH(w.name)}</b>`;
+/** Har bir xodimga alohida so'rov (guruhda, ismi bilan belgilanadi). kind: keldi | ketdi */
+export function attPrompt(kind: string, w: any, a: any = {}) {
+  if (kind === 'keldi') return {
+    text: `👤 ${mention(w)}, ishga soat nechida keldingiz?\n\n"✅ Hozir keldim" — hozirgi vaqt yoziladi. Boshqa vaqt bo'lsa shu xabarga javob qilib yozing, masalan: 09:15`,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: [[{ text: '✅ Hozir keldim', callback_data: `at:c:${w.id}` }, { text: '⏰ Vaqtni yozaman', callback_data: `at:tc:${w.id}` }],
+      [{ text: "🏖 Bugun ishda emasman", callback_data: `at:o:${w.id}` }]] },
+  };
+  return {
+    text: `👤 ${mention(w)}, ishdan soat nechida ketyapsiz?${a.came_at ? `\nKelgan vaqtingiz: ${hhmm(a.came_at)}` : ''}\n\n"🚪 Hozir ketyapman" — hozirgi vaqt yoziladi. Boshqa vaqt bo'lsa shu xabarga javob qilib yozing, masalan: 19:10`,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: [[{ text: '🚪 Hozir ketyapman', callback_data: `at:l:${w.id}` }, { text: '⏰ Vaqtni yozaman', callback_data: `at:tl:${w.id}` }]] },
+  };
+}
+/** Belgilangandan keyingi matn */
+export function attDoneText(w: any, a: any) {
+  if (a.off) return `🏖 ${escH(w.name)} — bugun ishda emas`;
+  if (a.left_at) return `🚪 ${escH(w.name)} — ${a.came_at ? hhmm(a.came_at) : '?'} – ${hhmm(a.left_at)}${a.came_at ? ` · ${durTxt((Date.parse(a.left_at) - Date.parse(a.came_at)) / 60000)}` : ''}`;
+  return `✅ ${escH(w.name)} — ${hhmm(a.came_at)} da keldi`;
+}
+/** Oy bo'yicha ishlagan vaqt (daqiqa) */
+export async function monthAtt(db: any, uid: string, day: string) {
+  const m = day.slice(0, 7);
+  const { data } = await db.from('attendance').select('*').eq('user_id', uid).gte('day', m + '-01').lte('day', m + '-31');
+  let min = 0, days = 0, open = 0;
+  for (const a of data || []) { if (a.off) continue; if (a.came_at && a.left_at) { min += Math.max(0, (Date.parse(a.left_at) - Date.parse(a.came_at)) / 60000); days++; } else if (a.came_at) open++; }
+  return { min, days, open };
+}
+const OYLAR = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+/** Xodimning shaxsiy Telegramiga: bugungi kelish/ketish va oy jami */
+export async function attDM(db: any, w: any, day: string, a: any) {
+  if (!w.tg_id) return;
+  const mo = await monthAtt(db, w.id, day);
+  const lines = [`🗓 ${dmy(day)} — davomat`,
+    a.off ? "🏖 Bugun ishda emassiz" : `✅ Keldingiz: ${a.came_at ? hhmm(a.came_at) : '—'}`,
+    ...(a.left_at ? [`🚪 Ketdingiz: ${hhmm(a.left_at)}`] : []),
+    ...(a.came_at && a.left_at ? [`⏱ Bugun: ${durTxt((Date.parse(a.left_at) - Date.parse(a.came_at)) / 60000)}`] : []),
+    '', `📊 ${OYLAR[Number(day.slice(5, 7)) - 1]}: ${mo.days} kun, ${durTxt(mo.min)}`];
+  await tg('sendMessage', { chat_id: w.tg_id, text: lines.join('\n') }).catch(() => {});
 }

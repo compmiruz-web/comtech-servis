@@ -6,7 +6,7 @@
 // 5) Yangi tovarlarni Telegram kanallarga joylash
 // 6) Dushanba kuni haftalik, oyning 1-kuni oylik tahlil
 // 7) Ustaxona nazorati: qabul/diagnostikadagi qurilmalar bo'yicha guruhga so'rov (javob bo'lmasa har 30 daqiqada qayta)
-import { admin, ABED_KB, attMsg, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm } from '../_shared/common.ts';
+import { admin, ABED_KB, attPrompt, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm } from '../_shared/common.ts';
 
 import XLSX from 'npm:xlsx-js-style@1.2.0';
 
@@ -726,6 +726,7 @@ async function askRepairs(db: Db, s: any, hm: string, force: boolean) {
 
 
 // ===== Kunlik so'rovlar: abed (11:00 dan javob bo'lguncha), davomat (keldi / ketdi) =====
+const addMin = (hm: string, n: number) => { const [h, m] = hm.split(':').map(Number), t = h * 60 + m + n; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 async function dailyAsks(db: Db, s: any, day: string, hm: string, force: string | null) {
   const f = s.features || {};
   if (!s.tg?.group) return '';
@@ -747,18 +748,32 @@ async function dailyAsks(db: Db, s: any, day: string, hm: string, force: string 
     }
   }
   if (f.attendAsk !== false) {
-    const plan: [string, string, string][] = [['keldi', f.attendFrom || '09:00', '14:00'], ['ketdi', f.leaveFrom || '18:00', '23:30']];
-    let workers: any[] | null = null;
-    for (const [kind, from, to] of plan) {
-      if (force !== kind && (hm < from || hm >= to)) continue;
-      const r = await row(kind);
-      if (r?.answered_at || (force !== kind && !due(r))) continue;
-      workers = workers || await staffList(db);
-      if (!workers.length) break;
+    // Har bir xodimga alohida so'rov: 09:30 va 13:00 — "keldingizmi?", 19:00 — "ketyapsizmi?" (sozlamadan o'zgartiriladi)
+    const slots: [string, string][] = (f.attSlots || [['09:30', 'keldi'], ['13:00', 'keldi'], ['19:00', 'ketdi']]);
+    const fs = force && force.startsWith('att') ? force : null;
+    for (const [at, kind] of fs ? [['now', 'auto']] as [string, string][] : slots) {
+      const key = `slot:${at}`;
+      if (!fs) {
+        if (hm < at || hm >= addMin(at, 60)) continue;
+        if (await row(key)) continue;
+      }
+      const workers = await staffList(db);
       const { data: att } = await db.from('attendance').select('*').eq('day', day);
-      const mm = attMsg(kind, workers, att || [], (r?.cnt || 0) + 1);
-      if (!mm.pending) { await db.from('daily_asks').upsert({ day, kind, answered_at: new Date().toISOString(), next_at: null }); continue; }
-      await send(kind, r, mm.text, mm.reply_markup);
+      const A = Object.fromEntries((att || []).map((x: any) => [x.user_id, x]));
+      let sent = 0;
+      for (const w of workers) {
+        const x = A[w.id] || {};
+        if (x.off || x.left_at) continue;
+        const k = kind === 'auto' ? (x.came_at ? 'ketdi' : 'keldi') : kind;
+        if (k === 'keldi' && x.came_at) continue;
+        const pk = `p:${k}:${w.id}`, old = await row(pk);
+        if (old?.msg_id) await tg('deleteMessage', { chat_id: s.tg.group, message_id: old.msg_id }).catch(() => {});
+        const m = await tg('sendMessage', { chat_id: s.tg.group, ...attPrompt(k, w, x) });
+        await db.from('daily_asks').upsert({ day, kind: pk, msg_id: m?.message_id || null, cnt: (old?.cnt || 0) + 1, next_at: null });
+        sent++;
+      }
+      if (!fs) await db.from('daily_asks').upsert({ day, kind: key, cnt: sent, answered_at: new Date().toISOString() });
+      if (sent) out.push(`${at}:${sent}`);
     }
   }
   return out.join(',');

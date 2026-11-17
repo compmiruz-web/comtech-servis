@@ -19,7 +19,7 @@
 
 ## Tuzilishi
 - Ilova: Vite + oddiy JavaScript (`manba/app/src/main.js`), PWA — Android, iOS, kompyuterda ishlaydi
-- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0026` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
+- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0027` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
 - Server funksiyalari (Supabase Edge): `tick` (har 5 daqiqada), `tg-bot` (Telegram bot), `admin-users`
   - Dashboard uchun bitta faylli nusxalar: `manba/deploy/tick.ts`, `manba/deploy/tg-bot.ts`
   - "Verify JWT" o'chiq turishi shart
@@ -97,6 +97,14 @@
 - 🕘 Davomat: 09:00 dan "Ishga nechida keldingiz?" — har xodimga "✅ … keldi" / "🏖 … yo'q" (14:00 gacha); 18:00 dan "Ishdan nechida ketyapsiz?" — "🚪 … ketdi" (23:30 gacha). Tugma bosilgan vaqt yoziladi yoki javob qilib "Aziz 09:10"; belgilamaganlar bo'lsa har 30 daqiqada qayta
 - Ro'yxatda faol xodimlar (rahbardan tashqari); 21:00 hisobotida abed va davomat qatori; Hisobot → xodim kartochkasida 🕘 kelgan–ketgan vaqti, tepada 🍽 abed
 - Sozlamalar → Avtomatik xabarlar: yoqish/o'chirish va soatlar. Jadvallar `daily_asks`, `attendance` (0026)
+
+### 2026-11-17 — Davomat har bir xodimga alohida
+- "BILOL kichkina" o'chirildi, uning 1 ta sotuvi va 1 ta ombor yozuvi Muhammadumarga o'tkazildi
+- Xodimlarning Telegram ID'si (`profiles.tg_id`, 0027): Xusanboy 5878680106, Bilol xoji 7893908903, Zaylobiddin 6640042969, Muhammadumar 726304835 — Xodimlar → 🕘 Davomat jadvalida o'zgartiriladi
+- Guruhda har kimga alohida xabar (ismi belgilanadi): 09:30 va 13:00 — "soat nechida keldingiz?" (✅ Hozir keldim / ⏰ Vaqtni yozaman / 🏖 ishda emasman), 19:00 — "nechida ketyapsiz?" (🚪 Hozir / ⏰ vaqt). Tugmani faqat o'sha xodim (yoki rahbar) bosadi
+- Buyruqlar (guruhda yoki botda): /kelish, /ketish, /davomat
+- Belgilangach xodimning shaxsiy Telegramiga: bugun keldi/ketdi, ishlagan vaqt, oy jami (botga /start bosgan bo'lishi kerak)
+- Xodimlar → 🕘 Davomat: oy bo'yicha to'liq kunlar, ishlagan soat, o'rtacha kelish/ketish, yo'q kunlar
 
 ## Kelishuvlar
 - Javoblar o'zbek tilida
