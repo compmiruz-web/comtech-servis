@@ -582,6 +582,33 @@ function ticketHtml(r){
   ${r.acceptedBy?`<span>Qabul qildi</span><span>${esc(uName(r.acceptedBy))}</span>`:''}${r.masterId?`<span>Usta</span><span>${esc(uName(r.masterId))}</span>`:''}</div>
   ${talonBotHtml(r)}<hr>${contactsHtml('servis')}<div class="c" style="margin-top:3px">Qurilmani olishda talonni ko'rsating</div>${ckText(S.printers.tkBottom)}</div>`;
 }
+/* ===== Talon qabul: ikki marta yozilmasin + internetsiz navbat ===== */
+const OUTBOX='compmir_outbox';
+function newKey(){try{return crypto.randomUUID();}catch{return Date.now()+'-'+Math.random().toString(36).slice(2);}}
+let qabulKey=newKey(), qabulBusy=false, obBusy=false;
+const obGet=()=>{try{return JSON.parse(localStorage.getItem(OUTBOX)||'[]');}catch{return [];}};
+const obSet=a=>{try{localStorage.setItem(OUTBOX,JSON.stringify(a));}catch{}};
+const isNetErr=e=>!navigator.onLine||/Failed to fetch|NetworkError|Load failed|network|ERR_|Vaqt tugadi/i.test(String(e?.message||e));
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('Vaqt tugadi')),ms))]);
+async function intakeSend(p){const {data,error}=await db.rpc('intake_repair',{p}); if(error) throw error; return data;}
+async function flushOutbox(){
+  if(obBusy||!navigator.onLine||!S.cur) return; const L=obGet(); if(!L.length) return netBar(); obBusy=true; netBar();
+  try{ for(const it of L){
+    try{ const r=await withTimeout(intakeSend(it.p),20000); obSet(obGet().filter(x=>x.p.client_key!==it.p.client_key));
+      await refresh(); keepScroll(render); toast(`Navbatdagi talon yozildi: №${tn(r.talon)} · ${it.p.name}`); showTalon(r.talon); }
+    catch(e){ if(isNetErr(e)) break; obSet(obGet().filter(x=>x.p.client_key!==it.p.client_key)); toast('Navbatdagi talon yozilmadi: '+(e?.message||e)); }
+  } } finally { obBusy=false; netBar(); }
+}
+function netBar(){
+  let el=document.getElementById('netbar'); const n=obGet().length, off=!navigator.onLine;
+  if(!off&&!n){el?.remove();return;}
+  if(!el){el=document.createElement('div');el.id='netbar';document.body.appendChild(el);}
+  el.className=off?'off':'sync';
+  el.textContent=off?`📴 Internet yo'q — dastur ishlayveradi, yangi talonlar navbatga yoziladi${n?` · ${n} ta kutmoqda`:''}`:`⏳ Navbatdagi ${n} ta talon yuborilmoqda…`;
+}
+addEventListener('online',()=>{netBar();flushOutbox();}); addEventListener('offline',netBar);
+setInterval(flushOutbox,30000); setTimeout(()=>{netBar();flushOutbox();},4000);
+
 function showTalon(t){
   const r=S.repairs.find(x=>x.talon===t); if(!r) return;
   modal(`<h3>Talon №${tn(r.talon)}</h3>${ticketHtml(r)}
@@ -1972,10 +1999,20 @@ document.addEventListener('submit', async (e) => {
       await act(() => db.rpc('stock_in', { p_barcode: v('k_bar'), p_name: name, p_line: v('k_line'), p_qty: q, p_cost: v('k_cost') === '' ? null : (kCur === 'uzs' ? Math.round(+v('k_cost') / S.rate * 100) / 100 : +v('k_cost')), p_sell: v('k_sell') === '' || kCur === 'uzs' ? null : +v('k_sell'), p_sell_uzs: v('k_sell') !== '' && kCur === 'uzs' ? +v('k_sell') : null }).then(must0), `${name}: +${q} dona`);
     }
     if (id === 'qabulF') {
-      const r = await act(() => must(db.rpc('intake_repair', { p: {
-        phone: v('r_phone').replace(/\s/g, ''), name: v('r_name'), device: v('r_dev'), model: v('r_model'), serial: v('r_serial'),
-        problem: v('r_prob'), accessories: v('r_acc'), fee_uzs: +v('r_fee') || 0, master_id: v('r_master'), phone2: v('r_phone2') } })), (r) => `Talon №${tn(r.talon)} berildi`);
-      showTalon(r.talon);
+      if (qabulBusy) return toast('Talon yozilmoqda, kuting…');
+      const p = { phone: v('r_phone').replace(/\s/g, ''), name: v('r_name'), device: v('r_dev'), model: v('r_model'), serial: v('r_serial'),
+        problem: v('r_prob'), accessories: v('r_acc'), fee_uzs: +v('r_fee') || 0, master_id: v('r_master'), phone2: v('r_phone2'), client_key: qabulKey };
+      const btn = e.target.querySelector('button.pri'); qabulBusy = true;
+      if (btn) { btn.disabled = true; btn.textContent = 'Yozilmoqda…'; }
+      try {
+        const r = await withTimeout(intakeSend(p), 20000);
+        qabulKey = newKey(); await refresh(); keepScroll(render); toast(`Talon №${tn(r.talon)} berildi`); showTalon(r.talon);
+      } catch (err) {
+        if (isNetErr(err)) {
+          obSet([...obGet().filter((x) => x.p.client_key !== p.client_key), { p, ts: Date.now() }]); qabulKey = newKey(); e.target.reset(); netBar();
+          toast("Internet yo'q: talon navbatga qo'yildi — internet kelganda o'zi yoziladi va talon raqami chiqadi");
+        } else toast(err?.message || String(err));
+      } finally { qabulBusy = false; if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = 'Qabul qilish va talon chiqarish'; } }
     }
     if (id === 'rEditF') {
       const t = +e.target.dataset.t, phone = v('re_phone').replace(/[\s-]/g, ''), name = v('re_name').trim();

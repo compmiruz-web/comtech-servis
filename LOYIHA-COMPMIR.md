@@ -19,7 +19,7 @@
 
 ## Tuzilishi
 - Ilova: Vite + oddiy JavaScript (`manba/app/src/main.js`), PWA — Android, iOS, kompyuterda ishlaydi
-- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0027` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
+- Baza o'zgarishlari: `manba/supabase/migrations/0001 … 0028` (0021 — ustaxona nazorati, 0022 — qarz bo'limlari, 0023 — KPI/zapchast/rasmlar)
 - Server funksiyalari (Supabase Edge): `tick` (har 5 daqiqada), `tg-bot` (Telegram bot), `admin-users`
   - Dashboard uchun bitta faylli nusxalar: `manba/deploy/tick.ts`, `manba/deploy/tg-bot.ts`
   - "Verify JWT" o'chiq turishi shart
@@ -105,6 +105,11 @@
 - Buyruqlar (guruhda yoki botda): /kelish, /ketish, /davomat
 - Belgilangach xodimning shaxsiy Telegramiga: bugun keldi/ketdi, ishlagan vaqt, oy jami (botga /start bosgan bo'lishi kerak)
 - Xodimlar → 🕘 Davomat: oy bo'yicha to'liq kunlar, ishlagan soat, o'rtacha kelish/ketish, yo'q kunlar
+
+### 2026-11-21 — Talon takrorlanmaydi, internetsiz navbat
+- Internet uzilib talon 3 marta yozilgan edi (1226–1228). Endi: har qabul formasi o'z kalitini (`repairs.client_key`) yuboradi — shu kalit bilan talon bor bo'lsa yangisi ochilmaydi; qo'shimcha: shu xodim 3 daqiqa ichida shu telefon + qurilma + model bilan yozgan bo'lsa ham yangisi ochilmaydi (0028, `intake_repair`)
+- Tugma bosilgach "Yozilmoqda…" bo'lib qotadi, qayta bosib bo'lmaydi
+- Internet yo'q yoki 20 soniyada javob kelmasa — talon qurilmada navbatga yoziladi, tepada "📴 Internet yo'q" yozuvi; internet kelganda o'zi yuboriladi va talon oynasi (chop etish) chiqadi
 
 ## Kelishuvlar
 - Javoblar o'zbek tilida
