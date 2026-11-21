@@ -863,7 +863,7 @@ function vXodimlar(){
     if(u.role==='usta'){const m=S.repairs.filter(r=>r.masterId===u.id);a=m.filter(r=>r.status!=='berildi').length+' ishda';b=m.filter(r=>r.status==='berildi'&&r.doneTs&&dayOf(r.doneTs).startsWith(mon)).length+' topshirildi';}
     if(u.role==='sotuvchi'){const m=S.sales.filter(s=>s.userId===u.id);a=fmt(m.filter(s=>dayOf(s.ts)===today()).reduce((x,s)=>x+s.totalUzs,0));b=fmt(m.filter(s=>dayOf(s.ts).startsWith(mon)).reduce((x,s)=>x+s.totalUzs,0));}
     return `<tr><td class="who">${esc(u.name)}</td><td>${ROLES[u.role]}</td><td class="r num">${a}</td><td class="r num">${b}</td><td class="num">${esc(u.login||'')}${u.active?'':' <span class="chip bad" style="font-size:11px;padding:1px 8px">o\'chirilgan</span>'}</td>
-    <td><div class="row" style="flex-wrap:nowrap">${u.role!=='owner'?`<button class="sm" data-view="${u.id}">Blokini ko'rish</button><button class="sm" data-setpin="${u.id}">Tahrirlash</button>${u.active?`<button class="sm ghost" data-active="0" data-u="${u.id}">O'chirish</button>`:`<button class="sm" data-active="1" data-u="${u.id}">Yoqish</button>`}`:''}</div></td></tr>`}).join('')}
+    <td><div class="row" style="flex-wrap:nowrap">${u.role==='owner'&&u.id===S.cur?`<button class="sm" data-setpin="${u.id}">Login / parolni o'zgartirish</button>`:''}${u.role!=='owner'?`<button class="sm" data-view="${u.id}">Blokini ko'rish</button><button class="sm" data-setpin="${u.id}">Tahrirlash</button>${u.active?`<button class="sm ghost" data-active="0" data-u="${u.id}">O'chirish</button>`:`<button class="sm" data-active="1" data-u="${u.id}">Yoqish</button>`}`:''}</div></td></tr>`}).join('')}
   </tbody></table></div></section>
   ${vDavomat()}
   <section class="panel"><h2>Ruxsatlar</h2>
@@ -1993,7 +1993,7 @@ document.addEventListener('submit', async (e) => {
         if (role === 'usta_sotuvchi' && r?.id) await db.rpc('owner_set_role', { p_user: r.id, p_role: role }).then(must0); return r; }, 'Xodim qo\'shildi');
     }
     if (id === 'pinSetF') {
-      const uid0 = e.target.dataset.u, oldRole = S.users.find((x) => x.id === uid0)?.role, newRole = v('ps_role');
+      const uid0 = e.target.dataset.u, oldRole = S.users.find((x) => x.id === uid0)?.role, newRole = document.getElementById('ps_role')?.value || '';
       await act(async () => { await adminUsers({ action: 'update', user_id: uid0, name: v('ps_name'), login: v('ps_login'), pin: v('ps_pin') });
         if (newRole && newRole !== oldRole) await db.rpc('owner_set_role', { p_user: uid0, p_role: newRole }).then(must0); }, 'Xodim ma\'lumotlari saqlandi');
       closeModal();
@@ -2483,7 +2483,7 @@ document.addEventListener('click', async (e) => {
       modal(`<h3>${esc(u.name)}: tahrirlash</h3><form id="pinSetF" data-u="${u.id}" style="display:grid;gap:10px">
         <label>Ism<input id="ps_name" required value="${esc(u.name)}"></label>
         <label>Login<input id="ps_login" required maxlength="30" autocapitalize="none" value="${esc(u.login || '')}"></label>
-        <label>Lavozim<select id="ps_role">${ROLE_OPTS(u.role)}</select></label>
+        ${u.role==='owner'?'':`<label>Lavozim<select id="ps_role">${ROLE_OPTS(u.role)}</select></label>`}
         <label>Yangi parol (bo'sh qolsa, eskisi qoladi)<input id="ps_pin" maxlength="30" autocapitalize="none" placeholder="istalgan so'z yoki raqam"></label>
         <div class="row" style="justify-content:flex-end"><button type="button" data-close>Bekor qilish</button><button class="pri">Saqlash</button></div></form>`);
     }
