@@ -25,7 +25,7 @@ export function tashkentNow(d = new Date()) {
 }
 export const dmy = (day: string) => day.split('-').reverse().join('.');
 
-const TG = () => `https://api.telegram.org/bot${env('TG_BOT_TOKEN')}`;
+export const TG = () => `https://api.telegram.org/bot${env('TG_BOT_TOKEN')}`;
 
 export async function tg(method: string, body: Record<string, unknown>) {
   const r = await fetch(`${TG()}/${method}`, {

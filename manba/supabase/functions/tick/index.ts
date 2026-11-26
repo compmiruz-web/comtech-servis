@@ -6,7 +6,7 @@
 // 5) Yangi tovarlarni Telegram kanallarga joylash
 // 6) Dushanba kuni haftalik, oyning 1-kuni oylik tahlil
 // 7) Ustaxona nazorati: qabul/diagnostikadagi qurilmalar bo'yicha guruhga so'rov (javob bo'lmasa har 30 daqiqada qayta)
-import { admin, ABED_KB, attPrompt, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm } from '../_shared/common.ts';
+import { admin, ABED_KB, attPrompt, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm, TG } from '../_shared/common.ts';
 
 import XLSX from 'npm:xlsx-js-style@1.2.0';
 
@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
       done.push('webhook');
     }
     if (!env('TG_BOT_TOKEN')) return json({ ok: true, day, hm, note: 'TG_BOT_TOKEN hali qo\'shilmagan' });
-    if (force === 'xlsxcheck') return json(await xlsxCheck(db, s, day));
+    if (force === 'xlsxcheck' || force === 'xlsxsend') return json(await xlsxCheck(db, s, day, force === 'xlsxsend'));
     // Bot nomi (talondagi QR kod uchun) — bir marta aniqlanadi
     if (!s.tg?.bot) {
       try { const me = await tg('getMe', {}); if (me?.username) { s.tg = { ...(s.tg || {}), bot: me.username }; await db.from('settings').update({ tg: s.tg }).eq('id', 1); done.push('bot:' + me.username); } } catch (e) { done.push('getMe-err:' + e); }
@@ -792,7 +792,7 @@ async function dailyLines(db: Db, day: string) {
 
 
 // Tekshiruv: Excel fayl ichida nechta qator borligini qaytaradi (hech narsa yubormaydi)
-async function xlsxCheck(db: Db, s: any, day: string) {
+async function xlsxCheck(db: Db, s: any, day: string, send = false) {
   const t0 = Date.now();
   const tables = ['settings', 'profiles', 'staff_pay', 'products', 'product_costs', 'stock_moves', 'clients', 'repairs', 'sales', 'sale_items', 'sale_item_costs', 'expenses', 'supplier_debts', 'debt_payments', 'sale_returns', 'customer_debts', 'customer_payments', 'supplier_payments'];
   const dump: Record<string, unknown[]> = {};
@@ -803,5 +803,19 @@ async function xlsxCheck(db: Db, s: any, day: string) {
   const t2 = Date.now();
   const back = XLSX.read(new Uint8Array(buf), { type: 'array' });
   const sheets = Object.fromEntries(back.SheetNames.map((n: string) => [n, XLSX.utils.sheet_to_json(back.Sheets[n], { header: 1 }).length]));
-  return { ok: true, bytes: buf.byteLength ?? buf.length, rows: Object.fromEntries(Object.entries(dump).map(([k, v]) => [k, v.length])), sheets, ms: { load: t1 - t0, build: t2 - t1 }, sample: XLSX.utils.sheet_to_json(back.Sheets['Talonlar'], { header: 1 }).slice(0, 5) };
+  let tgInfo: any = null;
+  if (send) {
+    const form = new FormData();
+    form.append('chat_id', '726304835');
+    form.append('caption', '🧪 Excel tekshiruvi (baza)');
+    form.append('document', new Blob([buf], { type: XLSX_MIME }), `tekshiruv-${day}.xlsx`);
+    const res = await tgForm('sendDocument', form);
+    const f = await tg('getFile', { file_id: res.document.file_id });
+    const dl = await fetch(`${TG().replace('/bot', '/file/bot')}/${f.file_path}`);
+    const got = new Uint8Array(await dl.arrayBuffer());
+    const wb2 = XLSX.read(got, { type: 'array' });
+    tgInfo = { size: res.document.file_size, mime: res.document.mime_type, got: got.length,
+      sheets: Object.fromEntries(wb2.SheetNames.map((n: string) => [n, XLSX.utils.sheet_to_json(wb2.Sheets[n], { header: 1 }).length])) };
+  }
+  return { ok: true, tg: tgInfo, bytes: buf.byteLength ?? buf.length, rows: Object.fromEntries(Object.entries(dump).map(([k, v]) => [k, v.length])), sheets, ms: { load: t1 - t0, build: t2 - t1 }, sample: XLSX.utils.sheet_to_json(back.Sheets['Talonlar'], { header: 1 }).slice(0, 5) };
 }
