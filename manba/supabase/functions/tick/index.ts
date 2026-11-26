@@ -32,6 +32,7 @@ Deno.serve(async (req) => {
       done.push('webhook');
     }
     if (!env('TG_BOT_TOKEN')) return json({ ok: true, day, hm, note: 'TG_BOT_TOKEN hali qo\'shilmagan' });
+    if (force === 'xlsxcheck') return json(await xlsxCheck(db, s, day));
     // Bot nomi (talondagi QR kod uchun) — bir marta aniqlanadi
     if (!s.tg?.bot) {
       try { const me = await tg('getMe', {}); if (me?.username) { s.tg = { ...(s.tg || {}), bot: me.username }; await db.from('settings').update({ tg: s.tg }).eq('id', 1); done.push('bot:' + me.username); } } catch (e) { done.push('getMe-err:' + e); }
@@ -787,4 +788,20 @@ async function dailyLines(db: Db, day: string) {
   if (ab?.answer) out.push(Number(ab.answer.n) ? `🍽 Abed: ${ab.answer.n} kishi` : "🍽 Abed: yo'q");
   if ((att || []).length) out.push('🕘 Davomat: ' + workers.map((w: any) => { const a = A[w.id]; return !a ? `${w.name} —` : a.off ? `${w.name} yo'q` : `${w.name} ${hhmm(a.came_at) || '?'}–${hhmm(a.left_at) || '…'}`; }).join(' · '));
   return out;
+}
+
+
+// Tekshiruv: Excel fayl ichida nechta qator borligini qaytaradi (hech narsa yubormaydi)
+async function xlsxCheck(db: Db, s: any, day: string) {
+  const t0 = Date.now();
+  const tables = ['settings', 'profiles', 'staff_pay', 'products', 'product_costs', 'stock_moves', 'clients', 'repairs', 'sales', 'sale_items', 'sale_item_costs', 'expenses', 'supplier_debts', 'debt_payments', 'sale_returns', 'customer_debts', 'customer_payments', 'supplier_payments'];
+  const dump: Record<string, unknown[]> = {};
+  for (const t of tables) dump[t] = await all(db, t);
+  const t1 = Date.now();
+  const wb = buildBackupBook(s, day, dump as Record<string, any[]>);
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  const t2 = Date.now();
+  const back = XLSX.read(new Uint8Array(buf), { type: 'array' });
+  const sheets = Object.fromEntries(back.SheetNames.map((n: string) => [n, XLSX.utils.sheet_to_json(back.Sheets[n], { header: 1 }).length]));
+  return { ok: true, bytes: buf.byteLength ?? buf.length, rows: Object.fromEntries(Object.entries(dump).map(([k, v]) => [k, v.length])), sheets, ms: { load: t1 - t0, build: t2 - t1 }, sample: XLSX.utils.sheet_to_json(back.Sheets['Talonlar'], { header: 1 }).slice(0, 5) };
 }
