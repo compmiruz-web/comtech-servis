@@ -262,7 +262,7 @@ async function sendDayExcel(db: Db, s: any, day: string) {
   XLSX.utils.book_append_sheet(wb, xSheet(`${name} — vazvratlar`, sub, toCols(rh[0], { 1: 'int', 3: 'int', 4: 'uzs' }, [2]), body(rh)), 'Vazvratlar');
   XLSX.utils.book_append_sheet(wb, xSheet(`${name} — remontlar`, sub, toCols(ph[0], { 0: 'int', 7: 'uzs' }, [5]),
     ph.slice(1).map((v) => ({ v: [...v.slice(0, 6), (XST[String(v[6])] || [v[6]])[0], ...v.slice(7)], cellFill: { 6: (XST[String(v[6])] || ['', 'FFFFFF'])[1] } } as XRow))), 'Remontlar');
-  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx', bookSST: true });
   const form = new FormData();
   form.append('chat_id', String(s.tg.group));
   form.append('caption', `📊 ${name} · ${dmy(day)} kunlik hisobot (Excel)`);
@@ -501,7 +501,7 @@ function buildBackupBook(s: any, day: string, dump: Record<string, any[]>) {
 
 async function sendBackupExcel(s: any, day: string, dump: Record<string, unknown[]>) {
   const wb = buildBackupBook(s, day, dump as Record<string, any[]>);
-  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx', bookSST: true });
   const form = new FormData();
   form.append('chat_id', String(s.tg.channel));
   form.append('caption', `🗄 Baza zaxirasi (Excel) · ${dmy(day)}`);
@@ -799,7 +799,7 @@ async function xlsxCheck(db: Db, s: any, day: string, send = false) {
   for (const t of tables) dump[t] = await all(db, t);
   const t1 = Date.now();
   const wb = buildBackupBook(s, day, dump as Record<string, any[]>);
-  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx', bookSST: true });
   const t2 = Date.now();
   const back = XLSX.read(new Uint8Array(buf), { type: 'array' });
   const sheets = Object.fromEntries(back.SheetNames.map((n: string) => [n, XLSX.utils.sheet_to_json(back.Sheets[n], { header: 1 }).length]));

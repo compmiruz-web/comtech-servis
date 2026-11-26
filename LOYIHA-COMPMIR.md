@@ -86,7 +86,7 @@
 ### 2026-11-13 (3) — Chiroyli Excel fayllar
 - 00:00 baza zaxirasi Excel'i endi o'qish uchun: Xulosa, Ombor (bo'limlar bo'yicha rangli; kelish $, sotish so'm/$, jami, kafolat, kam qolgan — qizil), Talonlar (ustaxonada / topshirilgan; mijoz, telefon, qurilma, muammo, holat rangi, servis + zapchast), Sotuvlar (kunlar bo'yicha, kelish narxi, tannarx, foyda, mijoz, talon), Mijozlar, Nasiyalar, Tovar qarzlari (kimdan olingani bo'yicha), Rasxodlar (oylar bo'yicha), Vazvratlar, Xodimlar
 - 21:00 kunlik hisobot Excel'i ham shu uslubda; to'liq tiklash uchun JSON fayl avvalgidek
-- Kutubxona: `npm:xlsx-js-style` (ranglar uchun)
+- Kutubxona: `npm:xlsx-js-style` (ranglar uchun); yozishda `bookSST: true` shart — aks holda matnlar `t="str"` (formula natijasi) bo'lib yoziladi va telefon/Telegram ko'ruvchilarida kataklar bo'sh ko'rinadi (2026-11-26 tuzatildi)
 
 ### 2026-11-15 — Guruhdagi talon so'roviga yangi tugmalar
 - "Diagnostika qildingizmi?" xabarida: ✅ Tayyor, 📦 Topshirildi, 🚫 Mijoz tuzatmoqchi emas (+ avvalgilari)
