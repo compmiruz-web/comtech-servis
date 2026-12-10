@@ -905,13 +905,7 @@ function vXodimlar(){
     <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="canDiscount" data-u="${u.id}" ${u.canDiscount?'checked':''} ${S.mods.discount!==false?'':'disabled'} style="width:auto"> ${u.canDiscount?`Yoqilgan`:"O'chiq"}</label></td></tr>`).join('')}
   </tbody></table></div>
   ${!S.mods.expenses||!S.mods.salary?'<p class="small muted">O\'chirilgan modullar Sozlamalarda yoqiladi.</p>':''}</section>
-  ${S.mods.salary?`<section class="panel"><h2>Oylik hisobi · ${today().slice(0,7)}</h2>
-  <div class="tbl"><table><thead><tr><th>Xodim</th><th class="r">Oklad</th><th class="r">KPI</th><th class="r">Hisoblangan</th><th class="r">Berilgan</th><th class="r">Qoldiq</th><th></th></tr></thead><tbody>
-  ${S.users.filter(u=>u.role!=='owner'&&u.active).map(u=>{const p=payroll(u);
-    return `<tr><td>${esc(u.name)}<div class="small muted">${u.kpi}% ${kpiLabel(u)}</div></td><td class="r num">${fmt(u.oklad)}</td><td class="r num">${fmt(p.kpiSum)}${p.bonus?`<div class="small muted">shundan qo'lda: ${p.bonus<0?'−':''}${fmt(Math.abs(p.bonus))}</div>`:''}${p.fixed?`<div class="small muted">qat'iy (noutbuk va h.k.): ${fmt(p.fixed)}</div>`:''}${Object.entries(fxAll(u)).map(([k,x])=>`<div style="margin-top:4px"><button class="sm ${x.on?'pri':'ghost'}" data-fxtog="${u.id}" data-k="${k}" title="Bosib yoqing yoki o'chiring">${x.on?'✅':'⛔'} ${esc(lineNm(k))} ${fmt(x.amt)}/dona: ${x.on?'yoqiq':"o'chiq"}</button></div>`).join('')}</td>
-    <td class="r num">${fmt(p.total)}</td><td class="r num">${fmt(p.paid)}</td><td class="r num"><b>${fmt(p.left)}</b></td>
-    <td><div class="row" style="flex-wrap:nowrap"><button class="sm pri" data-salpay="${u.id}">Oylik berish</button><button class="sm" data-kpiadd="${u.id}" title="Qo'lda KPI qo'shish (masalan noutbuk sotgani uchun)">+ KPI</button><button class="sm" data-salchek="${u.id}" title="Oylik cheki: oklad, KPI sabablari, berilgan">🧾 Chek</button><button class="sm" data-pay="${u.id}">Sozlash</button></div></td></tr>`}).join('')}
-  </tbody></table></div><p class="small muted">Berilgan oylik avtomatik "Oylik / avans" rasxodi bo'lib yoziladi va sizga bildirishnoma keladi. Oylik berilgach chek o'zi chiqadi.</p></section>
+  ${S.mods.salary?`${vOylikQoldiq()}
   ${kbonPanel()}
   ${salaryHistory()}`:''}
   <section class="panel"><h2>Yangi xodim qo'shish</h2><form id="userF" class="form">
@@ -923,6 +917,53 @@ function vXodimlar(){
   </form></section>`;
 }
 
+/* ---------- Oylik qoldig'i: oy tanlash, avvalgi oylardan qolgan qarz ---------- */
+const OY_N=['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentabr','Oktabr','Noyabr','Dekabr'];
+const oyNomi=m=>`${OY_N[+m.slice(5,7)-1]} ${m.slice(0,4)}`;
+const prevMon=(m,n=1)=>{const d=new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1-n,15));return d.toISOString().slice(0,7);};
+let qMon='', PAYM={}, payMLoading=false, payMStamp=0;
+function payM(uid,mon){if(mon===today().slice(0,7)){const p=S.payroll[uid]||{};return p;} return (PAYM[mon]||{})[uid]||{};}
+async function loadPayMonths(force){
+  if(payMLoading||(!force&&Date.now()-payMStamp<60000)) return; payMLoading=true;
+  try{ const cur=today().slice(0,7), ms=[1,2,3,4,5,6].map(n=>prevMon(cur,n));
+    const rs=await Promise.all(ms.map(m=>db.rpc('payroll',{p_month:m}).then(r=>r.data||[]).catch(()=>[])));
+    ms.forEach((m,i)=>{PAYM[m]=Object.fromEntries(rs[i].map(x=>[x.user_id,x]));});
+    payMStamp=Date.now(); keepScroll(render);
+  } finally { payMLoading=false; }
+}
+function vOylikQoldiq(){
+  const cur=today().slice(0,7), mon=qMon||cur;
+  if(!payMStamp) setTimeout(()=>loadPayMonths(),0);
+  const staff=S.users.filter(u=>u.role!=='owner'&&u.active);
+  const past=Object.keys(PAYM).filter(m=>m<cur&&Object.values(PAYM[m]).some(x=>+x.total>0||+x.paid>0)).sort().reverse();
+  const before=(uid)=>past.filter(m=>m<mon).reduce((a,m)=>a+Math.max(0,+((PAYM[m][uid]||{}).left_to_pay||0)),0);
+  let T={tot:0,paid:0,left:0,old:0};
+  const rows=staff.map(u=>{const p=payM(u.id,mon), tot=+p.total||0, paid=+p.paid||0, left=+p.left_to_pay||0, old=before(u.id), pc=tot?Math.min(100,paid/tot*100):0;
+    T.tot+=tot;T.paid+=paid;T.left+=left;T.old+=old;
+    return `<tr><td>${esc(u.name)}<div class="small muted">${u.kpi}% ${kpiLabel(u)}</div></td>
+      <td class="r num">${fmt(+p.oklad||0)}</td>
+      <td class="r num">${fmt(+p.kpi_sum||0)}${+p.bonus?`<div class="small muted">qo'lda: ${+p.bonus<0?'−':''}${fmt(Math.abs(+p.bonus))}</div>`:''}${+p.fixed?`<div class="small muted">qat'iy: ${fmt(+p.fixed)}</div>`:''}</td>
+      <td class="r num">${fmt(tot)}</td><td class="r num">${fmt(paid)}</td>
+      <td style="min-width:110px"><div class="salbar"><i style="width:${pc}%;${left<0?'background:var(--bad)':''}"></i></div><div class="small muted num">${Math.round(pc)}%</div></td>
+      <td class="r num"><b style="color:${left>0?'var(--warn)':left<0?'var(--bad)':'var(--ok)'}">${left<0?'−':''}${fmt(Math.abs(left))}</b>${left===0&&tot?'<div class="small" style="color:var(--ok)">✔ to\'liq</div>':''}</td>
+      ${past.some(m=>m<mon)?`<td class="r num">${old?`<b style="color:var(--bad)">${fmt(old)}</b>`:'—'}</td>`:''}
+      <td><div class="row" style="flex-wrap:nowrap"><button class="sm pri" data-salpay="${u.id}" data-salmon="${mon}">Oylik berish</button>${mon===cur?`<button class="sm" data-kpiadd="${u.id}" title="Qo'lda KPI qo'shish">+ KPI</button>`:''}<button class="sm" data-salchek="${u.id}" data-mon="${mon}">🧾 Chek</button>${mon===cur?`<button class="sm" data-pay="${u.id}">Sozlash</button>`:''}</div></td></tr>`;}).join('');
+  const hasOld=past.some(m=>m<mon);
+  const pastSum=past.map(m=>{const l=Object.values(PAYM[m]).reduce((a,x)=>a+Math.max(0,+x.left_to_pay||0),0);return {m,l};}).filter(x=>x.l>0);
+  const months=[cur,...past];
+  return `<section class="panel"><h2>💰 Oylik hisobi va qoldig'i <select id="qMon" style="width:auto;margin-left:auto">${months.map(m=>`<option value="${m}" ${m===mon?'selected':''}>${oyNomi(m)}${m===cur?' (shu oy)':''}</option>`).join('')}</select></h2>
+  <div class="stats" style="margin-bottom:12px">
+    <div class="stat"><div class="k">${oyNomi(mon)} — hisoblangan</div><div class="v num">${fmt(T.tot)}</div></div>
+    <div class="stat"><div class="k">Berilgan</div><div class="v num">${fmt(T.paid)}</div></div>
+    <div class="stat"><div class="k">${oyNomi(mon)} qoldig'i</div><div class="v num" style="color:${T.left>0?'var(--warn)':'var(--ok)'}">${fmt(T.left)}</div></div>
+    ${pastSum.length?`<div class="stat"><div class="k">Avvalgi oylardan qolgan</div><div class="v num" style="color:var(--bad)">${fmt(pastSum.reduce((a,x)=>a+x.l,0))}</div><div class="small muted">${pastSum.map(x=>`${oyNomi(x.m)}: ${fmt(x.l)}`).join(' · ')}</div></div>`:''}
+  </div>
+  <div class="tbl"><table><thead><tr><th>Xodim</th><th class="r">Oklad</th><th class="r">KPI</th><th class="r">Hisoblangan</th><th class="r">Berilgan</th><th>Berildi</th><th class="r">Qoldiq</th>${hasOld?'<th class="r">Avvalgi oylardan</th>':''}<th></th></tr></thead><tbody>
+  ${rows}
+  <tr style="font-weight:700"><td>Jami</td><td></td><td></td><td class="r num">${fmt(T.tot)}</td><td class="r num">${fmt(T.paid)}</td><td></td><td class="r num">${fmt(T.left)}</td>${hasOld?`<td class="r num">${fmt(T.old)}</td>`:''}<td></td></tr>
+  </tbody></table></div>
+  <p class="small muted">Oyni tanlab o'tgan oylar qoldig'ini ko'rasiz va o'sha oy uchun oylik berasiz (sana o'sha oyning oxirgi kuni bo'lib turadi). Berilgan oylik "Oylik / avans" rasxodi bo'lib yoziladi, chek o'zi chiqadi.${payMLoading?' · yuklanmoqda…':''}</p></section>`;
+}
 /* ---------- NASIYA (mijozlar qarzi) ---------- */
 let nFilter='faol', nSearch='';
 function dueBadge(d){
@@ -1220,12 +1261,14 @@ function salaryHistory(uid){
     ${owner()?`<td class="small muted">${esc(uName(x.userId))}</td><td><div class="row" style="flex-wrap:nowrap"><button class="sm" data-salchek="${x.toUser}" data-mon="${dayOf(x.ts).slice(0,7)}" title="Oylik cheki">🧾</button><button class="sm" data-expedit="${x.id}" title="O'zgartirish">✎</button><button class="sm ghost" data-saldel="${x.id}" title="O'chirish">✕</button></div></td>`:''}</tr>`).join('')||`<tr><td colspan="7" class="muted">Bu oyda oylik berilmagan</td></tr>`}
   </tbody></table></div></section>`;
 }
-function salPayModal(id){
-  const u=S.users.find(x=>x.id===id), p=payroll(u);
+function salPayModal(id,mon){
+  const cur=today().slice(0,7); mon=mon||cur;
+  const u=S.users.find(x=>x.id===id), q=payM(id,mon), p=mon===cur?payroll(u):{total:+q.total||0,paid:+q.paid||0,left:+q.left_to_pay||0};
+  const dDef=mon===cur?today():new Date(Date.UTC(+mon.slice(0,4),+mon.slice(5,7),0)).toISOString().slice(0,10);
   modal(`<h3>${esc(u.name)}ga oylik berish</h3><form id="salF" data-u="${u.id}" style="display:grid;gap:10px">
-  <p class="small muted" style="margin:0">Shu oy hisoblangan: ${fmt(p.total)} · berilgan: ${fmt(p.paid)} · qoldiq: <b>${fmt(p.left)}</b> so'm</p>
+  <p class="small muted" style="margin:0">${oyNomi(mon)} hisoblangan: ${fmt(p.total)} · berilgan: ${fmt(p.paid)} · qoldiq: <b>${fmt(p.left)}</b> so'm</p>
   <label>Summa (so'm)<input id="sp_sum" type="number" min="1" step="any" required value="${p.left>0?p.left:''}" class="num" style="font-size:20px"></label>
-  <div class="row" style="flex-wrap:nowrap"><label style="flex:1">Sana<input id="sp_date" type="date" required value="${today()}"></label><label style="flex:1">Vaqt<input id="sp_time" type="time" required value="${tS(Date.now()).slice(0,5)}"></label></div>
+  <div class="row" style="flex-wrap:nowrap"><label style="flex:1">Sana<input id="sp_date" type="date" required value="${dDef}"></label><label style="flex:1">Vaqt<input id="sp_time" type="time" required value="${tS(Date.now()).slice(0,5)}"></label></div>
   <label>Turi<select id="sp_note"><option>Oylik</option><option>Avans</option><option>Bonus</option><option>KPI</option></select></label>
   <label>To'lov<select id="sp_pay"><option value="naqd">Naqd</option><option value="karta">Karta</option></select></label>
   <label>Izoh<input id="sp_extra" placeholder="ixtiyoriy"></label>
@@ -2079,7 +2122,7 @@ document.addEventListener('submit', async (e) => {
       const note = [v('sp_note'), v('sp_extra')].filter(Boolean).join(' · ');
       await act(() => must(db.from('expenses').insert({ user_id: S.cur, cat: 'oylik', amount_uzs: sum, to_user: uidv, note, pay: v('sp_pay'), created_at: at.toISOString() })),
         `${uName(uidv)}: ${fmt(sum)} so'm berildi`);
-      closeModal(); await salChekModal(uidv, dayOf(at.getTime()).slice(0, 7));
+      closeModal(); payMStamp = 0; loadPayMonths(true); await salChekModal(uidv, dayOf(at.getTime()).slice(0, 7));
     }
     if (id === 'payF') {
       const uidv = e.target.dataset.u, pay = +v('p_pay') || 0;
@@ -2307,6 +2350,7 @@ document.addEventListener('change', async (e) => {
     if (t.id === 'pay') { payMode = t.value; render(); }
     if (t.id === 'ns_phone' || t.id === 'ns_pre') keepScroll(render);
     if (t.id === 'saleDate') { saleDate = t.value && t.value <= today() ? t.value : today(); render(); }
+    if (t.id === 'qMon') { qMon = t.value; keepScroll(render); }
     if (t.id === 'davMon') { davMon = t.value; keepScroll(render); }
     if (t.dataset.tgid) { const v = t.value.replace(/\D/g, ''); await act(() => must(db.from('profiles').update({ tg_id: v ? Number(v) : null }).eq('id', t.dataset.tgid)), v ? 'Telegram ID saqlandi' : "Telegram ID o'chirildi"); }
     if (t.id === 'kaDay') { const d = t.value && t.value <= today() ? t.value : today(); await loadDay(d); kaDay = d; kaOpen = null; keepScroll(render); }
@@ -2357,7 +2401,7 @@ document.addEventListener('click', async (e) => {
     }
     if (b.id === 'logoutBtn') { await db.auth.signOut(); closeModal(); cart = []; location.hash = ''; showLogin(); }
     if (b.dataset.pay) payModal(b.dataset.pay);
-    if (b.dataset.salpay) salPayModal(b.dataset.salpay);
+    if (b.dataset.salpay) salPayModal(b.dataset.salpay, b.dataset.salmon);
     if (b.dataset.cam) {
       const target = b.dataset.cam;
       camScan((code) => {

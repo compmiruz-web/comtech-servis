@@ -111,6 +111,11 @@
 - Tugma bosilgach "Yozilmoqda…" bo'lib qotadi, qayta bosib bo'lmaydi
 - Internet yo'q yoki 20 soniyada javob kelmasa — talon qurilmada navbatga yoziladi, tepada "📴 Internet yo'q" yozuvi; internet kelganda o'zi yuboriladi va talon oynasi (chop etish) chiqadi
 
+### 2026-12-10 — Oylik qoldig'i (oy bo'yicha)
+- Xodimlar → 💰 Oylik hisobi va qoldig'i: oy tanlanadi (shu oy va oldingi 6 oy), har xodim: oklad, KPI, hisoblangan, berilgan, to'lov chizig'i (%), qoldiq; "Avvalgi oylardan" ustuni va tepada "Avvalgi oylardan qolgan" jami (oylar bo'yicha)
+- O'tgan oy tanlansa "Oylik berish" o'sha oy uchun: summa — o'sha oy qoldig'i, sana — oyning oxirgi kuni
+- Noyabr: Zaylobiddin to'liq berildi (1 443 652 qo'shildi), Xusanboy 2 000 000 berildi (1 500 000 qoldi), Bilol xoji 237 000 qoldi — 30.11 sanasi bilan yozildi
+
 ## Kelishuvlar
 - Javoblar o'zbek tilida
 - Foydani faqat rahbar ko'radi
