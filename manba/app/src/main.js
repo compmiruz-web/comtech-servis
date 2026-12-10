@@ -1729,8 +1729,38 @@ function applyTimeOrder(tbl){
   keyed.sort((a,b)=>{const x=a.k||'',y=b.k||''; const c=x<y?-1:x>y?1:0; return (timeOrder==='desc'?-c:c)||a.ix-b.ix;});
   const f=document.createDocumentFragment(); keyed.forEach(o=>f.appendChild(o.r)); body.appendChild(f);
 }
+const FOLD_KEY='comtech_fold';
+let foldState=(()=>{try{return JSON.parse(localStorage.getItem(FOLD_KEY))||{};}catch{return {};}})();
+function foldSave(){try{localStorage.setItem(FOLD_KEY,JSON.stringify(foldState));}catch{}}
+function hText(h){const c=h.cloneNode(true); c.querySelectorAll('select,option,button,input').forEach(x=>x.remove()); return c.textContent;}
+function foldTitle(wrap,tbl){
+  let el=wrap; while(el&&el.id!=='main'){
+    let p=el.previousElementSibling;
+    while(p){ if(/^H[1-4]$/.test(p.tagName)) return hText(p); const h=p.querySelector?.(':scope > h2, :scope > h3, :scope > div > h2'); if(h&&!p.querySelector('table')) return hText(h); if(p.querySelector?.('table')) break; p=p.previousElementSibling; }
+    if(p) break; el=el.parentElement;
+  }
+  const sh=wrap.closest('section')?.querySelector('h2'); if(sh&&wrap.closest('section').querySelectorAll('table').length===1) return hText(sh);
+  const hs=[...(tbl.tHead?.rows[0]?.cells||[])].map(c=>c.textContent.trim()).filter(Boolean).slice(0,3);
+  return hs.length?hs.join(' · '):'Jadval';
+}
+function foldTable(tbl,i){
+  const wrap=tbl.closest('.tbl')||tbl; if(wrap.closest('.fold-body')) return;
+  const title=(foldTitle(wrap,tbl)||'Jadval').replace(/\s+/g,' ').trim().slice(0,60);
+  const key=tab+'|'+title.replace(/[\d\s.,·()$]+/g,' ').trim(), shut=!!foldState[key];
+  const n=[...(tbl.tBodies[0]?.rows||[])].filter(r=>!r.querySelector('td[colspan]')||r.cells.length>1).length;
+  const bar=document.createElement('button'); bar.type='button'; bar.className='fold-bar'+(shut?' shut':'');
+  bar.setAttribute('aria-expanded',String(!shut));
+  bar.innerHTML=`<span class="fold-ic">▾</span><span class="fold-t">${esc(title)}</span><span class="fold-n">${n} ta</span><span class="fold-h">${shut?'Ochish':'Yig\'ish'}</span>`;
+  const body=document.createElement('div'); body.className='fold-body'+(shut?' shut':'');
+  const inner=document.createElement('div'); inner.className='fold-in';
+  wrap.parentNode.insertBefore(bar,wrap); wrap.parentNode.insertBefore(body,wrap); body.appendChild(inner); inner.appendChild(wrap);
+  bar.onclick=()=>{const s=!body.classList.contains('shut'); body.classList.toggle('shut',s); bar.classList.toggle('shut',s);
+    bar.setAttribute('aria-expanded',String(!s)); bar.querySelector('.fold-h').textContent=s?'Ochish':'Yig\'ish';
+    if(s) foldState[key]=1; else delete foldState[key]; foldSave();};
+}
 function enhanceTables(){
   document.querySelectorAll('#main table').forEach((tbl,i)=>{
+    try{foldTable(tbl,i);}catch(e){console.warn('fold',e);}
     const head=tbl.tHead?.rows[0], body=tbl.tBodies[0]; if(!head||!body) return;
     const sec=tbl.closest('section'); const id=tab+'|'+(sec?.querySelector('h2')?.textContent.trim().slice(0,40)||'')+'|'+i;
     const timed=[...body.rows].filter(r=>rowTimeKey(r)).length>=Math.max(1,body.rows.length*0.6);
