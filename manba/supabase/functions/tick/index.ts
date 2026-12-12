@@ -348,7 +348,7 @@ function buildBackupBook(s: any, day: string, dump: Record<string, any[]>) {
     ps.forEach((p, i) => {
       const cu = cost[p.id] || 0, su = p.sell_uzs ? Number(p.sell_uzs) : Math.round(Number(p.sell_usd || 0) * rate), sd = p.sell_uzs ? (rate ? Number(p.sell_uzs) / rate : 0) : Number(p.sell_usd || 0);
       q += p.qty; c += cu * p.qty; so += su * p.qty;
-      or.push({ v: [i + 1, p.name, p.barcode, p.qty, cu || '', su || '', sd ? +sd.toFixed(2) : '', cu ? +(cu * p.qty).toFixed(2) : '', su * p.qty || '', xWar(p.warranty), xD(p.last_in || p.created_at)],
+      or.push({ v: [i + 1, (p.cond === 'bu' ? '[B/U] ' : '') + p.name, p.barcode, p.qty, cu || '', su || '', sd ? +sd.toFixed(2) : '', cu ? +(cu * p.qty).toFixed(2) : '', su * p.qty || '', xWar(p.warranty), xD(p.last_in || p.created_at)],
         font: p.qty ? undefined : '9A97B5', cellFill: p.qty > 0 && p.min_qty && p.qty <= p.min_qty ? { 3: 'FDE4EA' } : undefined });
     });
     or.push({ k: 'sub', v: ['', `Jami: ${lineName(s, ln)}`, '', q, '', '', '', +c.toFixed(2), so, '', ''] });

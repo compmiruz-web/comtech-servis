@@ -1,4 +1,4 @@
--- 0030: Amallarni bekor qilish (sotuv, vazvrat, kirim, rasxod, nasiya to'lovi) + bekor qilinganlar tarixi
+-- 0031: Amallarni bekor qilish (sotuv, vazvrat, kirim, rasxod, nasiya to'lovi) + bekor qilinganlar tarixi
 -- Bekor qilingan yozuvning to'liq nusxasi, kim / qachon / nima sababdan bekor qilgani cancel_log jadvalida qoladi.
 
 alter table profiles add column if not exists can_cancel boolean not null default false;

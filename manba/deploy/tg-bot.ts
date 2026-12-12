@@ -296,7 +296,8 @@ function nameSim(q: string, name: string) {
   sc -= Math.min(0.08, Math.max(0, T.length - Q.length) * 0.01);
   return Math.max(0, Math.min(1, sc));
 }
-const PROD_COLS = 'id,name,barcode,line,qty,sell_usd,sell_uzs,last_in,created_at';
+const PROD_COLS = 'id,name,barcode,line,cond,qty,sell_usd,sell_uzs,last_in,created_at';
+const condTxt = (p: any) => p.cond === 'bu' ? '♻ B/U (ishlatilgan)' : '🆕 Yangi';
 const LINE_NM: Record<string, string> = { noutbuk: 'Noutbuklar', kompyuter: 'Kompyuter / qismlar', servis: 'Servis' };
 const priceOf = (p: any, rate: number) => Number(p.sell_uzs) ? Number(p.sell_uzs) : Math.ceil(Number(p.sell_usd) * rate / 1000) * 1000;
 async function rateOf(db: Db) { const { data } = await db.from('settings').select('rate').eq('id', 1).single(); return Number(data?.rate) || 12850; }
@@ -309,7 +310,7 @@ async function prodText(db: Db, list: any[], w: any) {
   }
   return list.map((p) => {
     const pr = priceOf(p, rate), c = costs[p.id];
-    return [`<b>${escH(p.name)}</b>`,
+    return [`<b>${escH(p.name)}</b>`, condTxt(p),
       `${p.qty > 0 ? `📦 Omborda: <b>${p.qty}</b> dona` : '⛔ Tugagan (0 dona)'} · ${escH(LINE_NM[p.line] || p.line)}`,
       `💵 Narxi: <b>${fmt(pr)}</b> so'm${Number(p.sell_usd) ? ` ($${Number(p.sell_usd)})` : ''}`,
       ...(w.owner && c != null ? [`🔒 Kelish: $${c} (${fmt(c * rate)} so'm) · foyda ${fmt(pr - c * rate)} so'm`] : []),
@@ -323,6 +324,9 @@ async function prodSearch(db: Db, chat: number, text: string, w: any) {
     if (data?.length) return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: await prodText(db, data, w) });
     if (/^\d+$/.test(d)) return false;
   }
+  // "b/u hp", "yangi ssd" — holat bo'yicha filtr
+  const wantC = /(^|\s)(b\/?u|бу|ishlatilgan)(\s|$)/i.test(text) ? 'bu' : /(^|\s)(yangi|новый)(\s|$)/i.test(text) ? 'yangi' : '';
+  if (wantC) text = text.replace(/(^|\s)(b\/?u|бу|ishlatilgan|yangi|новый)(?=\s|$)/ig, ' ').trim();
   if (nmNorm(text).replace(/ /g, '').length < 2) return tg('sendMessage', { chat_id: chat, text: 'Tovar nomini kamida 2-3 harf bilan yozing.' });
   const all: any[] = [];
   for (let from = 0; ; from += 1000) {
@@ -330,16 +334,16 @@ async function prodSearch(db: Db, chat: number, text: string, w: any) {
     all.push(...(data || [])); if (!data || data.length < 1000) break;
   }
   const low = nmNorm(text);
-  const hits = all.map((p) => ({ p, s: nmNorm(p.name).includes(low) ? 1 : nameSim(text, p.name) })).filter((x) => x.s >= 0.55)
+  const hits = all.filter((p) => !wantC || (p.cond || 'yangi') === wantC).map((p) => ({ p, s: nmNorm(p.name).includes(low) ? 1 : nameSim(text, p.name) })).filter((x) => x.s >= 0.55)
     .sort((a, b) => (b.p.qty > 0 ? 1 : 0) - (a.p.qty > 0 ? 1 : 0) || b.s - a.s).slice(0, 8).map((x) => x.p);
   if (!hits.length) return tg('sendMessage', { chat_id: chat, text: `"${text}" — omborda bunday tovar topilmadi.` });
   return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `🔎 "${escH(text)}" — ${hits.length} ta:\n\n` + await prodText(db, hits, w) });
 }
 async function soldOut(db: Db, chat: number) {
-  const { data, count } = await db.from('products').select('name,line,last_in', { count: 'exact' }).eq('qty', 0).order('last_in', { ascending: false, nullsFirst: false }).limit(40);
+  const { data, count } = await db.from('products').select('name,line,cond,last_in', { count: 'exact' }).eq('qty', 0).order('last_in', { ascending: false, nullsFirst: false }).limit(40);
   if (!data?.length) return tg('sendMessage', { chat_id: chat, text: "⛔ Tugagan tovar yo'q 👍" });
   return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⛔ <b>Tugaganlar</b> (${count} ta${(count || 0) > 40 ? ', oxirgi 40 tasi' : ''}):\n\n` +
-    data.map((p: any, i: number) => `${i + 1}. ${escH(p.name)} <i>· ${escH(LINE_NM[p.line] || p.line)}</i>`).join('\n') + '\n\nQayta kirim qilish: 📱 Dasturni ochish → Ombor → Kirim.' });
+    data.map((p: any, i: number) => `${i + 1}. ${p.cond === 'bu' ? '♻ B/U · ' : ''}${escH(p.name)} <i>· ${escH(LINE_NM[p.line] || p.line)}</i>`).join('\n') + '\n\nQayta kirim qilish: 📱 Dasturni ochish → Ombor → Kirim.' });
 }
 async function openRepairs(db: Db, chat: number) {
   const { data } = await db.from('repairs').select('talon,device,model,client_name,status,created_at').neq('status', 'berildi').order('talon', { ascending: false }).limit(60);
