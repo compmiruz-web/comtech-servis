@@ -256,7 +256,7 @@ function applySkin(){document.documentElement.dataset.skin=S.skin||'aurora';}
 const priceUzs=p=>p.sellUzs?+p.sellUzs:Math.ceil(p.sellUsd*S.rate/1000)*1000;
 let kCur=(()=>{try{return localStorage.getItem('comtech_kcur')||'usd'}catch{return 'usd'}})();
 const kSym=()=>kCur==='uzs'?"so'm":'$';
-const tn=n=>String(n).padStart(4,'0');
+const tn=n=>n==null||+n<=0?'navbatda':String(n).padStart(4,'0');
 let lineAddCtx=null;
 let cart=[]; let tab='sotuv'; let rFilter='hammasi'; let rDoneOpen=false; let rSearch=''; let oSearch=''; let cSearch='';
 
@@ -633,12 +633,13 @@ function ageBanner(){
   </section>`;
 }
 function vUstaxona(){
+  topUpTalons();
   const q=rSearch.toLowerCase().replace(/^t(?=\d)/,'');
   let list=S.repairs.slice().sort((a,b)=>b.talon-a.talon);
   if(rFilter==='aktiv') list=list.filter(r=>r.status!=='berildi');
   else if(rFilter!=='hammasi') list=list.filter(r=>r.status===rFilter);
   if(q) list=list.filter(r=>tn(r.talon).includes(q)||r.phone.includes(q)||(r.phone2||'').includes(q)||(r.phoneOld||'').includes(q)||r.name.toLowerCase().includes(q)||(r.model||'').toLowerCase().includes(q));
-  return `<section class="panel"><h2>Qurilma qabul qilish · keyingi talon <span class="talonno">№${S.nextTalon}</span></h2>
+  return `<section class="panel"><h2>Qurilma qabul qilish · keyingi talon <span class="talonno">№${tn(nextTalonNo())}</span></h2>
     <form id="qabulF" class="form">
       <label>Telefon raqami<input id="r_phone" required inputmode="tel" placeholder="+998 90 123 45 67" list="phones"></label>
       <datalist id="phones">${S.clients.map(c=>`<option value="${esc(c.phone)}">${esc(c.name)}</option>`).join('')}</datalist>
@@ -704,32 +705,160 @@ function ticketHtml(r){
   ${r.acceptedBy?`<span>Qabul qildi</span><span>${esc(uName(r.acceptedBy))}</span>`:''}${r.masterId?`<span>Usta</span><span>${esc(uName(r.masterId))}</span>`:''}</div>
   ${talonBotHtml(r)}<hr>${contactsHtml('servis')}<div class="c" style="margin-top:3px">Qurilmani olishda talonni ko'rsating</div>${ckText(S.printers.tkBottom)}</div>`;
 }
-/* ===== Talon qabul: ikki marta yozilmasin + internetsiz navbat ===== */
-const OUTBOX='compmir_outbox';
+/* ===== Oflayn rejim: ma'lumotlar keshi + amallar navbati (sotuv, kirim, talon, rasxod) =====
+   - Har muvaffaqiyatli yuklashdan keyin ma'lumotlar qurilmaga (IndexedDB) saqlanadi — internetsiz ham dastur ochiladi
+   - Amallar har biri o'z kaliti bilan serverdagi offline_apply orqali yoziladi: so'rov qayta ketsa ham bazaga BIR MARTA tushadi
+   - Internet yo'q bo'lsa amal navbatga (localStorage) yoziladi, ekranda darhol ko'rinadi va internet kelganda o'zi yuboriladi
+   - Talon raqamlari oldindan band qilinadi (reserve_talons) — internetsiz ham talonga haqiqiy raqam chiqadi */
+const OPS='compmir_ops', LAST_UID='compmir_last_uid', DEV_KEY='compmir_dev';
 function newKey(){try{return crypto.randomUUID();}catch{return Date.now()+'-'+Math.random().toString(36).slice(2);}}
-let qabulKey=newKey(), qabulBusy=false, obBusy=false;
-const obGet=()=>{try{return JSON.parse(localStorage.getItem(OUTBOX)||'[]');}catch{return [];}};
-const obSet=a=>{try{localStorage.setItem(OUTBOX,JSON.stringify(a));}catch{}};
-const isNetErr=e=>!navigator.onLine||/Failed to fetch|NetworkError|Load failed|network|ERR_|Vaqt tugadi/i.test(String(e?.message||e));
+const devId=(()=>{try{let d=localStorage.getItem(DEV_KEY); if(!d){d=newKey(); localStorage.setItem(DEV_KEY,d);} return d;}catch{return '';}})();
+let OFF=false, qabulKey=newKey(), qabulBusy=false, obBusy=false;
+const opsGet=()=>{try{return JSON.parse(localStorage.getItem(OPS)||'[]');}catch{return [];}};
+const opsSet=a=>{try{localStorage.setItem(OPS,JSON.stringify(a));}catch{}};
+// Eski talon navbatini (compmir_outbox) yangisiga o'tkazish
+(function(){try{const old=JSON.parse(localStorage.getItem('compmir_outbox')||'[]'); if(old.length){const L=opsGet();
+  for(const it of old){const id=it.p?.client_key||newKey(); if(!L.some(x=>x.id===id)) L.push({id,kind:'repair',args:it.p,at:new Date(it.ts||Date.now()).toISOString(),uid:null});} opsSet(L);}
+  localStorage.removeItem('compmir_outbox');}catch{}})();
+const isNetErr=e=>!navigator.onLine||/Failed to fetch|NetworkError|Load failed|network|ERR_|Vaqt tugadi|fetch failed|AuthRetryableFetchError/i.test(String(e?.message||e)+' '+(e?.name||''));
+const isAuthErr=e=>/permission denied|JWT|not authorized|Invalid Refresh Token/i.test(String(e?.message||e));
 const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('Vaqt tugadi')),ms))]);
-async function intakeSend(p){const {data,error}=await db.rpc('intake_repair',{p}); if(error) throw error; return data;}
-async function flushOutbox(){
-  if(obBusy||!navigator.onLine||!S.cur) return; const L=obGet(); if(!L.length) return netBar(); obBusy=true; netBar();
-  try{ for(const it of L){
-    try{ const r=await withTimeout(intakeSend(it.p),20000); obSet(obGet().filter(x=>x.p.client_key!==it.p.client_key));
-      await refresh(); keepScroll(render); toast(`Navbatdagi talon yozildi: №${tn(r.talon)} · ${it.p.name}`); showTalon(r.talon); }
-    catch(e){ if(isNetErr(e)) break; obSet(obGet().filter(x=>x.p.client_key!==it.p.client_key)); toast('Navbatdagi talon yozilmadi: '+(e?.message||e)); }
-  } } finally { obBusy=false; netBar(); }
+
+/* --- IndexedDB: ma'lumotlar nusxasi --- */
+const idb=(()=>{let p; return ()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('compmir',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>{p=null;rej(r.error);};}));})();
+async function idbSet(k,v){try{const d=await idb(); await new Promise((res,rej)=>{const t=d.transaction('kv','readwrite'); t.objectStore('kv').put(v,k); t.oncomplete=res; t.onerror=()=>rej(t.error);});}catch{}}
+async function idbGet(k){try{const d=await idb(); return await new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error);});}catch{return null;}}
+let cacheT=null, cacheSnap=null;
+function saveCache(){   // refresh() dan keyin, navbatdagi amallar qo'shilishidan OLDIN chaqiriladi
+  if(!S?.cur) return; try{localStorage.setItem(LAST_UID,S.cur);}catch{}
+  try{cacheSnap=structuredClone(S);}catch{cacheSnap=JSON.parse(JSON.stringify(S));}
+  clearTimeout(cacheT); cacheT=setTimeout(()=>{const s=cacheSnap; cacheSnap=null; if(s) idbSet('S:'+s.cur,{S:s,at:Date.now()});},1500);
 }
+
+/* --- navbatdagi amalni ekranda darhol ko'rsatish (bazaga yozilguncha) --- */
+function applyOp(S,op){
+  const a=op.args||{}, ts=Date.parse(op.at)||Date.now(), oid='off:'+op.id, who=op.uid||S.cur;
+  if(op.kind==='sale'){
+    const items=[]; let total=0;
+    for(const it of a.p_items||[]){const p=S.products.find(x=>x.id===it.product_id); if(!p) continue;
+      const list=priceUzs(p), pr=it.price!=null?+it.price:list; p.qty-=+it.qty;
+      items.push({id:oid+':'+items.length,name:p.name,line:p.line,cond:p.cond,qty:+it.qty,priceUzs:pr,listUzs:list,costUsd:p.costUsd||0,rate:S.rate}); total+=pr*it.qty;}
+    S.sales.push({id:oid,no:'Oflayn',ts,enteredTs:ts,userId:who,pay:a.p_pay,totalUzs:total,rate:S.rate,items,offline:true});
+    if(a.p_pay==='nasiya') S.cdebts.push({id:oid,ts,saleId:oid,phone:a.p_client||'',name:a.p_client_name||'',amount:total,paid:+a.p_prepaid||0,
+      due:a.p_due||ymdUz(ts+(+(S.credit?.days)||30)*864e5),note:a.p_note||'',userId:who,closed:false,offline:true});
+  } else if(op.kind==='stock_in'){
+    const p=S.products.find(x=>x.barcode===a.p_barcode), q=+a.p_qty||0;
+    if(p){p.qty+=q; p.lastIn=ts; if(a.p_line) p.line=a.p_line; if(a.p_cost!=null) p.costUsd=+a.p_cost;
+      if(a.p_sell_uzs!=null){p.sellUzs=+a.p_sell_uzs; p.sellUsd=Math.round(a.p_sell_uzs/S.rate*100)/100;} else if(a.p_sell!=null){p.sellUsd=+a.p_sell; p.sellUzs=null;}}
+    else S.products.push({id:oid,name:a.p_name,barcode:a.p_barcode,line:a.p_line,cond:a.cond==='bu'?'bu':'yangi',qty:q,
+      sellUsd:a.p_sell!=null?+a.p_sell:Math.round((+a.p_sell_uzs||0)/S.rate*100)/100,sellUzs:a.p_sell_uzs!=null?+a.p_sell_uzs:null,
+      lastIn:ts,costUsd:+a.p_cost||0,warranty:null,photo:'',photos:[],minQty:null,offline:true});
+  } else if(op.kind==='repair'){
+    const t=+a.talon||-(S.repairs.filter(r=>r.talon<0).length+1);
+    if(!S.repairs.some(r=>r.talon===t)) S.repairs.push({talon:t,ts,phone:a.phone,phone2:a.phone2||'',phoneOld:'',name:a.name,device:a.device,model:a.model||'',serial:a.serial||'',
+      problem:a.problem,acc:a.accessories||'',status:'qabul',feeUzs:+a.fee_uzs||0,masterId:a.master_id||null,acceptedBy:who,doneTs:null,pickupTs:null,refusedTs:null,offline:true});
+    if(a.phone&&!S.clients.some(c=>c.phone===a.phone)) S.clients.push({phone:a.phone,name:a.name,tg:false});
+  } else if(op.kind==='expense'){
+    S.expenses.push({id:oid,ts,userId:who,cat:a.cat,amountUzs:+a.amount_uzs||0,note:a.note||'',toUser:a.to_user||null,pay:'naqd',offline:true});
+  }
+}
+function applyPending(S){for(const op of opsGet()) if(!op.err) try{applyOp(S,op);}catch{}}
+
+/* --- talon raqamlari: shu qurilma + xodim uchun oldindan band qilingan --- */
+const poolKey=()=>'compmir_talons:'+(S?.cur||'');
+const poolGet=()=>{try{return JSON.parse(localStorage.getItem(poolKey())||'[]');}catch{return [];}};
+const poolFree=()=>{const used=new Set(opsGet().filter(o=>o.kind==='repair').map(o=>+o.args?.talon)); return poolGet().filter(t=>!used.has(+t));};
+async function topUpTalons(force){
+  if(OFF||!navigator.onLine||!db||!S?.cur||topUpTalons._b) return; if(!force&&poolFree().length>=3) return;
+  topUpTalons._b=true;
+  try{const {data,error}=await withTimeout(db.rpc('reserve_talons',{p_n:3,p_device:devId}),15000); if(!error&&Array.isArray(data)) localStorage.setItem(poolKey(),JSON.stringify(data));}
+  catch{} finally{topUpTalons._b=false;}
+}
+const nextTalonNo=()=>poolFree()[0]||S.nextTalon;
+
+/* --- amalni bajarish: internet bo'lsa darhol, bo'lmasa navbatga --- */
+async function sendOp(op){const {data,error}=await db.rpc('offline_apply',{p_op:op.id,p_kind:op.kind,p_args:op.args,p_at:op.at}); if(error) throw error; return data;}
+async function runOp(kind,args,okMsg){
+  const op={id:newKey(),kind,args,at:new Date(nowFix()).toISOString(),uid:S.cur};
+  if(!OFF&&navigator.onLine){
+    try{const r=await withTimeout(sendOp(op),20000); await refresh().catch(()=>{}); keepScroll(render);
+      if(okMsg) toast(typeof okMsg==='function'?okMsg(r):okMsg); return {r,op};}
+    catch(e){
+      if(isAuthErr(e)){const {data}=await db.auth.refreshSession().catch(()=>({data:{}}));
+        if(data?.session){try{const r=await withTimeout(sendOp(op),20000); await refresh().catch(()=>{}); keepScroll(render); if(okMsg) toast(typeof okMsg==='function'?okMsg(r):okMsg); return {r,op};}
+          catch(e2){if(!isNetErr(e2)){toast(e2?.message||String(e2)); throw e2;}}}
+        else {opsSet([...opsGet(),op]); closeModal(); toast('Sessiya tugadi — qayta kiring (amal saqlandi)'); showLogin('Sessiya tugadi. Qayta kiring — saqlangan amallar keyin o\'zi yuboriladi.'); return {r:null,op,queued:true};}
+      } else if(!isNetErr(e)){toast(e?.message||String(e)); if(e&&typeof e==='object') e._shown=true; throw e;}
+    }
+  }
+  opsSet([...opsGet(),op]); try{applyOp(S,op);}catch{} keepScroll(render); netBar();
+  toast("📴 Internet yo'q — saqlandi. Internet kelganda o'zi bazaga yoziladi");
+  return {r:null,op,queued:true};
+}
+async function flushOps(){
+  if(obBusy||OFF||!navigator.onLine||!db||!S?.cur) return netBar();
+  const todo=opsGet().filter(o=>!o.err&&(!o.uid||o.uid===S.cur)); if(!todo.length) return netBar();
+  obBusy=true; netBar(); let ok=0, bad=0; const notes=[];
+  try{for(const op of todo){
+    try{const r=await withTimeout(sendOp(op),25000); opsSet(opsGet().filter(x=>x.id!==op.id)); ok++;
+      if(op.kind==='repair'&&r?.talon&&+r.talon!==+op.args?.talon) notes.push(`${esc(op.args?.name||'')} (${esc(op.args?.device||'')}): talon <b>№${tn(r.talon)}</b>${op.args?.talon?` — oldin №${tn(op.args.talon)} deb chiqqan edi`:''}`);}
+    catch(e){if(isNetErr(e)||isAuthErr(e)) break; opsSet(opsGet().map(x=>x.id===op.id?{...x,err:e?.message||String(e)}:x)); bad++;}
+  }} finally{obBusy=false;}
+  if(ok||bad){try{await refresh(); keepScroll(render);}catch{}}
+  if(ok) toast(`✅ Internetsiz qilingan ${ok} ta amal bazaga yozildi`);
+  if(notes.length&&!document.querySelector('.modal-bg')) modal(`<h3>Talon raqamlari</h3><p class="small muted" style="margin:0">Internetsiz qabul qilingan qurilmalar bazaga yozildi:</p><div class="small" style="display:grid;gap:6px">${notes.map(n=>`<div>${n}</div>`).join('')}</div><div class="row" style="justify-content:flex-end"><button type="button" class="pri" data-close>Tushunarli</button></div>`);
+  if(bad) setTimeout(()=>toast(`⚠ ${bad} ta amal yozilmadi — yuqoridagi yozuvni bosing`),2800);
+  netBar(); topUpTalons();
+}
+const opLabel=o=>{const a=o.args||{};
+  if(o.kind==='sale'){const n=(a.p_items||[]).reduce((s,i)=>s+(+i.qty||0),0); const nm=(a.p_items||[]).map(i=>S?.products.find(p=>p.id===i.product_id)?.name).filter(Boolean).join(', '); return `Sotuv: ${esc(nm||n+' ta tovar')} (${n} dona, ${esc(PAYN?.[a.p_pay]||a.p_pay)})`;}
+  if(o.kind==='stock_in') return `Kirim: ${esc(a.p_name)} +${a.p_qty} dona`;
+  if(o.kind==='repair') return `Talon${a.talon?` №${tn(a.talon)}`:''}: ${esc(a.name)} · ${esc(a.device)} ${esc(a.model||'')}`;
+  if(o.kind==='expense') return `Rasxod: ${fmt(a.amount_uzs)} so'm · ${esc(CATS[a.cat]||a.cat)}${a.note?' · '+esc(a.note):''}`;
+  return esc(o.kind);};
+function opsModal(){
+  const L=opsGet(); if(!L.length) return toast(OFF||!navigator.onLine?"Internet yo'q — navbatda amal yo'q":"Navbat bo'sh");
+  modal(`<h3>Internetsiz qilingan amallar</h3>
+  <p class="small muted" style="margin:0">${OFF||!navigator.onLine?"Internet kelganda o'zi bazaga yoziladi.":"Bazaga yuborilmoqda."} Yozilmaganlari (qizil) ni tuzatib, qayta yuboring yoki o'chiring.</p>
+  <div style="display:grid;gap:8px">${L.map(o=>`<div style="border:1px solid var(--line);border-radius:10px;padding:9px 11px;${o.err?'border-color:var(--bad);background:var(--bad-soft)':''}">
+    <div class="small"><b>${opLabel(o)}</b></div><div class="small muted">${dts(Date.parse(o.at))}${o.uid&&o.uid!==S?.cur?' · '+esc(uName(o.uid)):''}</div>
+    ${o.err?`<div class="small" style="color:var(--bad);margin-top:4px">Yozilmadi: ${esc(o.err)}</div><div class="row" style="margin-top:6px;justify-content:flex-end"><button type="button" class="sm" data-opdel="${o.id}">O'chirish</button><button type="button" class="sm pri" data-opretry="${o.id}">Qayta yuborish</button></div>`:''}
+  </div>`).join('')}</div>
+  <div class="row" style="justify-content:flex-end"><button type="button" data-close>Yopish</button></div>`);
+}
+document.addEventListener('click',(e)=>{const b=e.target.closest?.('[data-opretry],[data-opdel]'); if(!b) return;
+  if(b.dataset.opretry){opsSet(opsGet().map(x=>x.id===b.dataset.opretry?{...x,err:undefined}:x)); closeModal(); if(S) {try{applyPending(S);}catch{}} flushOps(); netBar();}
+  if(b.dataset.opdel&&confirm("Bu amal bazaga yozilmaydi va o'chiriladi. Davom etasizmi?")){opsSet(opsGet().filter(x=>x.id!==b.dataset.opdel)); closeModal(); netBar();}
+});
 function netBar(){
-  let el=document.getElementById('netbar'); const n=obGet().length, off=!navigator.onLine;
-  if(!off&&!n){el?.remove();return;}
-  if(!el){el=document.createElement('div');el.id='netbar';document.body.appendChild(el);}
-  el.className=off?'off':'sync';
-  el.textContent=off?`📴 Internet yo'q — dastur ishlayveradi, yangi talonlar navbatga yoziladi${n?` · ${n} ta kutmoqda`:''}`:`⏳ Navbatdagi ${n} ta talon yuborilmoqda…`;
+  let el=document.getElementById('netbar'); const L=opsGet(), bad=L.filter(o=>o.err).length, n=L.length-bad, off=!navigator.onLine||OFF;
+  if(!off&&!n&&!bad){el?.remove();return;}
+  if(!el){el=document.createElement('div');el.id='netbar';el.setAttribute('role','button');el.onclick=opsModal;document.body.appendChild(el);}
+  el.className=off?'off':n?'sync':'bad';
+  el.textContent=off?`📴 Oflayn — ${n?`${n} ta amal kutmoqda`:'dastur ishlayveradi'}${bad?` · ⚠ ${bad} ta yozilmadi`:''}`
+    :n?`⏳ ${n} ta amal bazaga yuborilmoqda…${bad?` · ⚠ ${bad} ta yozilmadi`:''}`:`⚠ ${bad} ta amal bazaga yozilmadi — ko'rish uchun bosing`;
 }
-addEventListener('online',()=>{netBar();flushOutbox();}); addEventListener('offline',netBar);
-setInterval(flushOutbox,30000); setTimeout(()=>{netBar();flushOutbox();},4000);
+
+/* --- internetsiz ochilish va internet qaytganda davom etish --- */
+async function offlineEnter(uid){
+  uid=uid||(()=>{try{return localStorage.getItem(LAST_UID);}catch{return null;}})(); if(!uid) return false;
+  const c=await idbGet('S:'+uid); if(!c?.S) return false;
+  S=c.S; S.cur=uid; S.cacheAt=c.at; OFF=true; try{applyPending(S);}catch{}
+  Object.assign(CLK,{tz:S.clock?.tz||'Asia/Tashkent',adj:+S.clock?.adj||0,sync:S.clock?.sync!==false});
+  applySkin(); document.getElementById('gate').hidden=true;
+  if(!location.hash) tab=owner()?'xodimlar':'mening';
+  route(); netBar(); toast(`📴 Internet yo'q — ${dts(c.at)} holatidagi ma'lumotlar ko'rsatilmoqda`); return true;
+}
+async function goOnline(){
+  if(!OFF||goOnline._b||!navigator.onLine||!db) return; goOnline._b=true;
+  try{
+    const {data,error}=await withTimeout(db.auth.getSession(),15000);
+    if(!data?.session){ if(error&&isNetErr(error)) return; OFF=false; netBar(); return showLogin("Internet qaytdi. Davom etish uchun qayta kiring — saqlangan amallar o'zi yuboriladi."); }
+    await withTimeout(refresh(),30000); keepScroll(render);
+  }catch{} finally{goOnline._b=false;}
+}
+addEventListener('online',()=>{netBar(); if(OFF) goOnline(); else flushOps();}); addEventListener('offline',netBar);
+setInterval(()=>{if(OFF) goOnline(); else flushOps();},30000); setTimeout(()=>{netBar();flushOps();},4000);
 
 function showTalon(t){
   const r=S.repairs.find(x=>x.talon===t); if(!r) return;
@@ -2059,6 +2188,8 @@ async function refresh() {
   };
   Object.assign(CLK, { tz: S.clock.tz || 'Asia/Tashkent', adj: +S.clock.adj || 0, sync: S.clock.sync !== false });
   if (!syncClock._t || Date.now() - syncClock._t > 10 * 60000) syncClock();
+  saveCache(); applyPending(S);
+  if (OFF) { OFF = false; setTimeout(() => { subscribe(); netBar(); flushOps(); }, 0); }
   applySkin();
 }
 async function syncClock() {
@@ -2080,6 +2211,7 @@ document.addEventListener('toggle',e=>{if(e.target?.classList?.contains('rdone')
 document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && !busy()) { pendingRender = false; keepScroll(render); } }, 400));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && db && S && !busy()) { clearTimeout(rtTimer); rtTimer = setTimeout(liveUpdate, 300); } });
 function subscribe() {
+  if (subscribe._on) return; subscribe._on = true;
   db.channel('comtech-live')
     .on('postgres_changes', { event: '*', schema: 'public' }, () => { clearTimeout(rtTimer); rtTimer = setTimeout(liveUpdate, 700); })
     .subscribe();
@@ -2127,18 +2259,25 @@ function showLogin(err) {
   setTimeout(() => document.getElementById('li_login')?.focus(), 0);
 }
 async function enter() {
-  const { data: { session } } = await db.auth.getSession();
-  if (!session) return showLogin();
-  let prof = (await db.from('profiles').select('id,active').eq('id', session.user.id).maybeSingle()).data;
+  // Internet yo'q bo'lsa — qurilmadagi oxirgi nusxa bilan ochiladi (amallar navbatga yoziladi)
+  if (!navigator.onLine && await offlineEnter()) return;
+  let session = null;
+  try { ({ data: { session } } = await withTimeout(db.auth.getSession(), 12000)); }
+  catch (e) { if (await offlineEnter()) return; }
+  if (!session) return (!navigator.onLine && await offlineEnter()) || showLogin(navigator.onLine ? '' : "Internet yo'q. Birinchi kirish uchun internet kerak.");
+  const pq = await withTimeout(db.from('profiles').select('id,active').eq('id', session.user.id).maybeSingle(), 15000).catch((e) => ({ error: e }));
+  if (pq.error && isNetErr(pq.error)) return (await offlineEnter(session.user.id)) || showLogin("Internet yo'q. Birinchi kirish uchun internet kerak.");
+  let prof = pq.data;
   if (!prof) { await db.rpc('claim_owner', { p_name: 'Rahbar' }); prof = (await db.from('profiles').select('id,active').eq('id', session.user.id).maybeSingle()).data; }
   if (!prof || !prof.active) { await db.auth.signOut(); return showLogin('Bu hisobga ruxsat berilmagan. Rahbarga murojaat qiling.'); }
   try { await refresh(); } catch (e) {
+    if (isNetErr(e) && await offlineEnter(session.user.id)) return;
     try { const { data } = await db.auth.refreshSession(); if (data?.session) await refresh(); else throw e; }
     catch (e2) { return showLogin(/permission denied/i.test(e.message) ? 'Sessiya uzildi. Qaytadan kiring (qurilma soatini ham tekshiring).' : 'Bazadan o\'qib bo\'lmadi: ' + e.message); }
   }
   document.getElementById('gate').hidden = true;
   if (!location.hash) tab = owner() ? 'xodimlar' : 'mening';
-  route(); subscribe();
+  route(); subscribe(); netBar(); flushOps();
 }
 
 /* ---------- harakatlar ---------- */
@@ -2151,7 +2290,7 @@ async function act(fn, okMsg) {
       if (data?.session) { act._retry = true; try { return await act(fn, okMsg); } finally { act._retry = false; } }
       closeModal(); toast('Sessiya tugadi — qayta kiring'); return showLogin('Sessiya tugadi. Login va parolni qayta kiriting.');
     }
-    toast(e?.message || String(e)); if (e && typeof e === 'object') e._shown = true; throw e;
+    toast(isNetErr(e) ? "📴 Internet yo'q — bu amal uchun internet kerak. Sotuv, kirim, talon va rasxod internetsiz ham saqlanadi" : (e?.message || String(e))); if (e && typeof e === 'object') e._shown = true; throw e;
   }
 }
 async function adminUsers(body) {
@@ -2200,24 +2339,24 @@ document.addEventListener('submit', async (e) => {
     if (id === 'kirimF') {
       const q = +v('k_qty'), name = v('k_name'), kc = v('k_cond') || 'yangi', ex = findByCode(v('k_bar'));
       if (ex && (ex.cond || 'yangi') !== kc) return toast(`Bu shtrix-kod ${isBU(ex) ? 'B/U' : 'Yangi'} tovarga tegishli. ${kc === 'bu' ? 'B/U' : 'Yangi'} tovar uchun "Yaratish" bilan yangi shtrix-kod bering (yoki "Nusxa — yangi tovar").`);
-      await act(() => db.rpc('stock_in', { p_barcode: v('k_bar'), p_name: name, p_line: v('k_line'), p_qty: q, p_cost: v('k_cost') === '' ? null : (kCur === 'uzs' ? Math.round(+v('k_cost') / S.rate * 100) / 100 : +v('k_cost')), p_sell: v('k_sell') === '' || kCur === 'uzs' ? null : +v('k_sell'), p_sell_uzs: v('k_sell') !== '' && kCur === 'uzs' ? +v('k_sell') : null }).then(must0).then((nid) => (!ex && kc === 'bu' && nid ? db.rpc('product_set_extra', { p_id: nid, p: { cond: 'bu' } }).then(must0) : null)), `${name}${kc === 'bu' ? ' (B/U)' : ''}: +${q} dona`);
+      await runOp('stock_in', { p_barcode: v('k_bar'), p_name: name, p_line: v('k_line'), p_qty: q, p_cost: v('k_cost') === '' ? null : (kCur === 'uzs' ? Math.round(+v('k_cost') / S.rate * 100) / 100 : +v('k_cost')), p_sell: v('k_sell') === '' || kCur === 'uzs' ? null : +v('k_sell'), p_sell_uzs: v('k_sell') !== '' && kCur === 'uzs' ? +v('k_sell') : null, cond: kc }, `${name}${kc === 'bu' ? ' (B/U)' : ''}: +${q} dona`);
       kSuggOff = '';
     }
     if (id === 'qabulF') {
       if (qabulBusy) return toast('Talon yozilmoqda, kuting…');
       const p = { phone: v('r_phone').replace(/\s/g, ''), name: v('r_name'), device: v('r_dev'), model: v('r_model'), serial: v('r_serial'),
         problem: v('r_prob'), accessories: v('r_acc'), fee_uzs: +v('r_fee') || 0, master_id: v('r_master'), phone2: v('r_phone2'), client_key: qabulKey };
+      const t0 = poolFree()[0]; if (t0) p.talon = t0;
       const btn = e.target.querySelector('button.pri'); qabulBusy = true;
       if (btn) { btn.disabled = true; btn.textContent = 'Yozilmoqda…'; }
       try {
-        const r = await withTimeout(intakeSend(p), 20000);
-        qabulKey = newKey(); await refresh(); keepScroll(render); toast(`Talon №${tn(r.talon)} berildi`); showTalon(r.talon);
-      } catch (err) {
-        if (isNetErr(err)) {
-          obSet([...obGet().filter((x) => x.p.client_key !== p.client_key), { p, ts: Date.now() }]); qabulKey = newKey(); e.target.reset(); netBar();
-          toast("Internet yo'q: talon navbatga qo'yildi — internet kelganda o'zi yoziladi va talon raqami chiqadi");
-        } else toast(err?.message || String(err));
-      } finally { qabulBusy = false; if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = 'Qabul qilish va talon chiqarish'; } }
+        const { r, queued } = await runOp('repair', p);
+        qabulKey = newKey();
+        if (queued) { if (p.talon) { toast(`📴 Internet yo'q — talon №${tn(p.talon)} saqlandi, internet kelganda bazaga o'zi yoziladi`); showTalon(p.talon); } else toast("📴 Internet yo'q — talon navbatga qo'yildi. Talon raqami internet kelganda chiqadi"); }
+        else { toast(`Talon №${tn(r.talon)} berildi`); showTalon(r.talon); }
+        topUpTalons(true);
+      } catch (err) { /* xabar ko'rsatildi */ }
+      finally { qabulBusy = false; if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = 'Qabul qilish va talon chiqarish'; } }
     }
     if (id === 'rEditF') {
       const t = +e.target.dataset.t, phone = v('re_phone').replace(/[\s-]/g, ''), name = v('re_name').trim();
@@ -2243,7 +2382,7 @@ document.addEventListener('submit', async (e) => {
     if (id === 'expF') {
       const to = v('e_to');
       if (v('e_cat') === 'oylik' && !to) return toast('Oylik uchun xodimni tanlang');
-      await act(() => must(db.from('expenses').insert({ user_id: S.cur, cat: v('e_cat'), amount_uzs: +v('e_sum'), note: v('e_note'), to_user: to || null })), 'Rasxod saqlandi');
+      await runOp('expense', { cat: v('e_cat'), amount_uzs: +v('e_sum'), note: v('e_note'), to_user: to || null }, 'Rasxod saqlandi');
     }
     if (id === 'kpiF') {
       const d = e.target.dataset, sum = Math.round(+v('kb_sum') || 0);
@@ -2564,7 +2703,7 @@ document.addEventListener('click', async (e) => {
         <div class="row" style="justify-content:flex-end"><button type="button" data-close>Bekor qilish</button><button class="pri">Saqlash</button></div></form>`);
       setTimeout(() => { const i = document.getElementById('rf_rate'); i?.focus(); i?.select(); }, 0);
     }
-    if (b.id === 'logoutBtn') { await db.auth.signOut(); closeModal(); cart = []; location.hash = ''; showLogin(); }
+    if (b.id === 'logoutBtn') { try { localStorage.removeItem(LAST_UID); } catch {} await db.auth.signOut(); closeModal(); cart = []; location.hash = ''; showLogin(); }
     if (b.dataset.pay) payModal(b.dataset.pay);
     if (b.dataset.salpay) salPayModal(b.dataset.salpay, b.dataset.salmon);
     if (b.dataset.cam) {
@@ -2758,9 +2897,10 @@ document.addEventListener('click', async (e) => {
       const args = { p_items: cart.map((c) => (c.listUzs && c.priceUzs !== c.listUzs ? { product_id: c.id, qty: c.qty, price: c.priceUzs } : { product_id: c.id, qty: c.qty })), p_pay: pm, p_date: saleDate && saleDate !== today() ? saleDate : null };
       if (pm === 'nasiya') Object.assign(args, { p_client: nas.phone, p_client_name: nas.name.trim(), p_prepaid: +nas.prepaid || 0, p_due: nas.due || null, p_note: nas.note });
       let res;
-      try { res = await act(() => must(db.rpc('make_sale', args))); } catch { b.disabled = false; return; }
+      let op;
+      try { ({ r: res, op } = await runOp('sale', args)); } catch { b.disabled = false; return; }
       cart = []; if (pm === 'nasiya') { nas = { phone: '', name: '', prepaid: '', due: '', note: '' }; payMode = 'naqd'; } render();
-      const sale = S.sales.find((s) => s.id === res.id); if (sale) receiptModal(sale);
+      const sale = S.sales.find((s) => s.id === (res ? res.id : 'off:' + op.id)); if (sale) receiptModal(sale);
     }
     if (b.dataset.talon) showTalon(+b.dataset.talon);
     if (b.dataset.ckpre) { const [w, h] = b.dataset.ckpre.split('x'); document.getElementById('pr_w').value = w; document.getElementById('pr_h').value = h; toast('O\'lcham tanlandi — "Saqlash"ni bosing'); }
@@ -2798,10 +2938,16 @@ const _RealDate = Date; let _skew = 0;
 async function fixDeviceClock(cfg) {
   try {
     const t0 = _RealDate.now();
-    const r = await fetch(`${cfg.url}/rest/v1/rpc/server_now`, { method: 'POST', headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' }, body: '{}' });
-    const t1 = _RealDate.now(); if (!r.ok) return;
-    const srv = new _RealDate(await r.json()).getTime(); if (!isFinite(srv)) return;
-    const skew = srv - (t0 + t1) / 2;
+    let skew = NaN;
+    try {
+      const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 5000);
+      const r = await fetch(`${cfg.url}/rest/v1/rpc/server_now`, { method: 'POST', signal: ac.signal, headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' }, body: '{}' });
+      clearTimeout(tm); const t1 = _RealDate.now();
+      if (r.ok) { const srv = new _RealDate(await r.json()).getTime(); if (isFinite(srv)) { skew = srv - (t0 + t1) / 2; try { localStorage.setItem('compmir_skew', String(skew)); } catch {} } }
+    } catch {}
+    // Internet yo'q — oxirgi marta aniqlangan farq ishlatiladi
+    if (!isFinite(skew)) { try { skew = +localStorage.getItem('compmir_skew'); } catch {} }
+    if (!isFinite(skew)) return;
     if (Math.abs(skew) < 20000) return;   // 20 soniyadan kam farq — tegmaymiz
     _skew = skew;
     class SDate extends _RealDate { constructor(...a) { if (a.length === 0) super(_RealDate.now() + _skew); else super(...a); } static now() { return _RealDate.now() + _skew; } }

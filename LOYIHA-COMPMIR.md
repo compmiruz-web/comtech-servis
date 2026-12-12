@@ -111,6 +111,16 @@
 - Tugma bosilgach "Yozilmoqda…" bo'lib qotadi, qayta bosib bo'lmaydi
 - Internet yo'q yoki 20 soniyada javob kelmasa — talon qurilmada navbatga yoziladi, tepada "📴 Internet yo'q" yozuvi; internet kelganda o'zi yuboriladi va talon oynasi (chop etish) chiqadi
 
+### 2026-12-12 — Oflayn rejim (internetsiz ishlash)
+- Dastur fayllari qurilmada saqlanadi (`sw.js`): internet bo'lmasa ham sayt, Windows ilovasi, Android ilovasi va iPhone (bosh ekrandagi) ochiladi — oldin bir marta internet bilan ochilgan bo'lishi kerak
+- Ma'lumotlar (ombor, narxlar, mijozlar, talonlar, sotuvlar) har yuklashdan keyin qurilmaga (IndexedDB) saqlanadi; internetsiz shu nusxa ko'rinadi
+- Internetsiz ishlaydigan amallar: sotuv (nasiya ham), ombor kirimi (yangi tovar ham — uni darhol sotish mumkin), talon qabul, rasxod. Ular navbatga yoziladi va darhol ekranda ko'rinadi; tepada "📴 Oflayn — N ta amal kutmoqda". Internet kelganda o'zi yuboriladi
+- Har amalning o'z kaliti bor (`offline_ops`, `offline_apply`, 0032): so'rov qayta ketsa ham bazaga bir marta yoziladi. Sotuv vaqti — internetsiz qilingan haqiqiy vaqt
+- Talon raqamlari har xodim + qurilma uchun 3 tadan oldindan band qilinadi (`talon_reserve`, `reserve_talons`): internetsiz ham talonga haqiqiy raqam chiqadi, raqamlar to'qnashmaydi. Shuning uchun talon raqamlari qurilmalar orasida biroz aralash tartibda chiqishi mumkin
+- Ombor qoldig'i server tomonda tekshiriladi: internetsiz sotilgan tovar omborda yetmasa, amal "yozilmadi" (qizil) bo'lib qoladi — tepadagi yozuvni bosib, kirim qilib "Qayta yuborish" yoki o'chirish mumkin
+- Internetsiz ishlamaydiganlar: tahrirlash, bekor qilish, vazvrat, nasiya to'lovi, xodimlar, sozlamalar, Excel/hisobotlar (chiqsa "internet kerak" deydi)
+- "Chiqish" bosilsa, internetsiz qayta kirib bo'lmaydi (kirish uchun internet kerak)
+
 ### 2026-12-10 — Oylik qoldig'i (oy bo'yicha)
 - Xodimlar → 💰 Oylik hisobi va qoldig'i: oy tanlanadi (shu oy va oldingi 6 oy), har xodim: oklad, KPI, hisoblangan, berilgan, to'lov chizig'i (%), qoldiq; "Avvalgi oylardan" ustuni va tepada "Avvalgi oylardan qolgan" jami (oylar bo'yicha)
 - O'tgan oy tanlansa "Oylik berish" o'sha oy uchun: summa — o'sha oy qoldig'i, sana — oyning oxirgi kuni
