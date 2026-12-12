@@ -9,6 +9,20 @@
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<script>
+/* Telegram bot ichida (Mini App) ochilganda: Telegram ma'lumotini saqlab, manzildagi #... ni tozalaymiz (dastur bo'limlari ham #... bilan ishlaydi), to'liq ekran */
+(function(){try{
+  var h=location.hash.slice(1), K='__telegram__initParams';
+  if(/(^|&)tgWebApp/.test(h)){var p={};h.split('&').forEach(function(kv){var i=kv.indexOf('=');if(i>0)p[decodeURIComponent(kv.slice(0,i))]=decodeURIComponent(kv.slice(i+1).replace(/\+/g,'%20'))});
+    sessionStorage.setItem(K,JSON.stringify(p));history.replaceState(null,'',location.pathname+location.search);}
+  if(!sessionStorage.getItem(K)) return;
+  document.documentElement.classList.add('in-tg');
+  var s=document.createElement('script');s.src='https://telegram.org/js/telegram-web-app.js';s.async=true;
+  s.onload=function(){var w=window.Telegram&&Telegram.WebApp;if(!w)return;w.ready();w.expand();
+    try{w.disableVerticalSwipes&&w.disableVerticalSwipes()}catch(e){}};
+  document.head.appendChild(s);
+}catch(e){}})();
+</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap">
 <style>
 /* Layout: workbench console — dark perfboard rail (left on desktop, bottom dock on phone), wide bench area with ticket-like panels */
