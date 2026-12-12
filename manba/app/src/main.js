@@ -559,10 +559,10 @@ function vOmbor(){
   ${shown.map(x=>{const L=list.filter(p=>(p.line||'kompyuter')===x.k);
     return `<section class="panel"><div class="row" style="justify-content:space-between;margin-bottom:8px;gap:8px"><h2 style="margin:0">📦 ${esc(x.t)}</h2><span class="small muted">${L.length} xil · <span class="num">${L.reduce((a,p)=>a+p.qty,0)}</span> dona${owner()?` · <span class="num">${usd(L.reduce((a,p)=>a+p.costUsd*p.qty,0))}</span>`:''}</span></div>
     <div class="tbl"><table><thead><tr><th>Kirim vaqti</th><th>Nomi</th><th>Shtrix-kod</th><th class="r">Soni</th>${owner()?'<th class="r">Kelish $</th><th class="r">Sotish $</th>':''}<th class="r">Narxi (so'm)</th><th></th></tr></thead><tbody>
-    ${L.map(p=>`<tr data-ts="${p.lastIn||0}"><td class="num small" style="white-space:nowrap">${dS(p.lastIn)}<br><span class="muted">${tS(p.lastIn)}</span></td><td>${p.photo?'<span title="Rasmi bor">🖼 </span>':''}${esc(p.name)}${condTag(p)}<div>${p.warranty&&+p.warranty.n?`<span class="chip" style="font-size:11px;padding:1px 8px;margin:3px 0 0 0">🛡 ${esc(warText(p.warranty.n,p.warranty.u))}</span>`:''}</div></td><td class="num small">${esc(p.barcode)}</td>
+    ${L.map(p=>`<tr data-ts="${p.lastIn||0}"><td class="num small" style="white-space:nowrap">${dS(p.lastIn)}<br><span class="muted">${tS(p.lastIn)}</span></td><td>${p.photo?'<span title="Rasmi bor">🖼 </span>':''}${p.videos?.length?'<span title="Videosi bor">🎬 </span>':''}${esc(p.name)}${condTag(p)}<div>${p.warranty&&+p.warranty.n?`<span class="chip" style="font-size:11px;padding:1px 8px;margin:3px 0 0 0">🛡 ${esc(warText(p.warranty.n,p.warranty.u))}</span>`:''}</div></td><td class="num small">${esc(p.barcode)}</td>
     <td class="r">${isLow(p)||p.qty===0?`<span class="chip ${p.qty?'warn':'bad'} num" title="${isLow(p)?'Kam qoldi — buyurtma qilish kerak':''}">${p.qty}</span>`:`<span class="num">${p.qty}</span>`}</td>
     ${owner()?`<td class="r num">${usd(p.costUsd)}</td><td class="r num">${p.sellUzs?`<span title="So'mda qat'iy narx — kurs o'zgarsa ham o'zgarmaydi">${fmt(p.sellUzs)} so'm</span>`:usd(p.sellUsd)}</td>`:''}
-    <td class="r num">${fmt(priceUzs(p))}<div class="small muted">${usd(usdP(p))}</div></td><td><div class="row" style="flex-wrap:nowrap">${owner()?`<button class="sm" data-pedit="${p.id}" title="Barcha parametrlarni o'zgartirish">✎</button>`:''}${canStock()?`<button class="sm" data-pextra="${p.id}" title="Rasmlar, Telegram/Instagram post, kafolat, kam qoldiq chegarasi">🖼 Rasm</button>`:''}<button class="sm" data-label="${p.id}">Etiketka</button><button class="sm" data-stk="p${p.id}">Yopishtirgich</button></div></td></tr>`).join('')}
+    <td class="r num">${fmt(priceUzs(p))}<div class="small muted">${usd(usdP(p))}</div></td><td><div class="row" style="flex-wrap:nowrap">${owner()?`<button class="sm" data-pedit="${p.id}" title="Barcha parametrlarni o'zgartirish">✎</button>`:''}${canStock()?`<button class="sm" data-pextra="${p.id}" title="Rasm va videolar, Telegram/Instagram post, kafolat, kam qoldiq chegarasi">🖼 Rasm/Video</button>`:''}<button class="sm" data-label="${p.id}">Etiketka</button><button class="sm" data-stk="p${p.id}">Yopishtirgich</button></div></td></tr>`).join('')}
     </tbody></table></div></section>`;}).join('')||`<section class="panel"><p class="muted" style="margin:0">${q||oLow?'Hech narsa topilmadi':'Bu bo\'limda tovar yo\'q'}</p></section>`}
   ${owner()?'':`<section class="panel"><div class="lock" style="margin:0">${canStock()?'Kelish narxlari faqat rahbarga ko\'rinadi.':'Kelish narxi va kirim faqat rahbar rejimida ko\'rinadi.'}</div></section>`}
   ${canCancel()?movesPanel():''}`;
@@ -752,7 +752,7 @@ function applyOp(S,op){
       if(a.p_sell_uzs!=null){p.sellUzs=+a.p_sell_uzs; p.sellUsd=Math.round(a.p_sell_uzs/S.rate*100)/100;} else if(a.p_sell!=null){p.sellUsd=+a.p_sell; p.sellUzs=null;}}
     else S.products.push({id:oid,name:a.p_name,barcode:a.p_barcode,line:a.p_line,cond:a.cond==='bu'?'bu':'yangi',qty:q,
       sellUsd:a.p_sell!=null?+a.p_sell:Math.round((+a.p_sell_uzs||0)/S.rate*100)/100,sellUzs:a.p_sell_uzs!=null?+a.p_sell_uzs:null,
-      lastIn:ts,costUsd:+a.p_cost||0,warranty:null,photo:'',photos:[],minQty:null,offline:true});
+      lastIn:ts,costUsd:+a.p_cost||0,warranty:null,photo:'',photos:[],videos:[],minQty:null,offline:true});
   } else if(op.kind==='repair'){
     const t=+a.talon||-(S.repairs.filter(r=>r.talon<0).length+1);
     if(!S.repairs.some(r=>r.talon===t)) S.repairs.push({talon:t,ts,phone:a.phone,phone2:a.phone2||'',phoneOld:'',name:a.name,device:a.device,model:a.model||'',serial:a.serial||'',
@@ -1650,13 +1650,13 @@ async function shareProduct(id){
   const text=postCaption(p);
   try{await navigator.clipboard.writeText(text);}catch{}
   let files=[];
-  try{files=await Promise.all((p.photos||[]).slice(0,10).map(async(u,i)=>{const b=await fetch(u).then(r=>r.blob());return new File([b],`tovar-${i+1}.jpg`,{type:b.type||'image/jpeg'});}));}catch{files=[];}
+  try{files=await Promise.all([...(p.videos||[]).map(u=>[u,'v']),...(p.photos||[]).map(u=>[u,'r'])].slice(0,10).map(async([u,k],i)=>{const b=await fetch(u).then(r=>r.blob());return k==='v'?new File([b],`tovar-video-${i+1}.${/webm/.test(b.type)?'webm':/quicktime/.test(b.type)?'mov':'mp4'}`,{type:b.type||'video/mp4'}):new File([b],`tovar-${i+1}.jpg`,{type:b.type||'image/jpeg'});}));}catch{files=[];}
   if(files.length&&navigator.canShare?.({files})){
     try{await navigator.share({files,text});toast("Instagram'ni tanlang — matn nusxalangan, \"Joylashtirish\" (Вставить) qiling");return;}catch(e){if(e?.name==='AbortError')return;}
   }
   files.forEach(f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);});
   const ig=String(lineOf(p.line).instagram||'').replace(/^@/,'');
-  modal(`<h3>Instagram uchun post</h3><p class="small muted">${files.length?`Rasmlar (${files.length} ta) yuklab olindi. `:''}Matn nusxalandi. Instagram'da yangi post oching, rasmlarni tanlang va matnni joylashtiring. Telefonda bu tugma rasmni to'g'ridan-to'g'ri Instagram'ga ulashadi.</p>
+  modal(`<h3>Instagram uchun post</h3><p class="small muted">${files.length?`Rasm/videolar (${files.length} ta) yuklab olindi. `:''}Matn nusxalandi. Instagram'da yangi post oching, rasmlarni tanlang va matnni joylashtiring. Telefonda bu tugma rasmni to'g'ridan-to'g'ri Instagram'ga ulashadi.</p>
   <textarea readonly style="width:100%;min-height:180px">${esc(text)}</textarea>
   <div class="row" style="justify-content:flex-end"><button type="button" data-close>Yopish</button><button type="button" class="pri" data-openurl="https://www.instagram.com/${esc(ig)}">Instagram'ni ochish</button></div>`);
 }
@@ -1874,6 +1874,25 @@ async function uploadPhoto(file,pid){
   const {error}=await db.storage.from('products').upload(path,blob,{contentType:'image/jpeg'}); if(error) throw error;
   return db.storage.from('products').getPublicUrl(path).data.publicUrl;
 }
+const VID_MAX=3, VID_MB=20;
+function vidCheck(file){
+  if(!file) return;
+  if(!/^video\//.test(file.type||'')&&!/\.(mp4|mov|webm|m4v)$/i.test(file.name||'')) throw new Error(`"${file.name}" video emas`);
+  if(file.size>VID_MB*1024*1024) throw new Error(`"${file.name}" ${(file.size/1048576).toFixed(1)} MB — video ${VID_MB} MB dan oshmasin (Telegram kanal shunchagacha qabul qiladi). Telefonda qisqaroq yoki sifatini pasaytirib saqlang.`);
+}
+async function uploadVideo(file,pid){
+  vidCheck(file);
+  if(!navigator.onLine) throw new Error("📴 Video yuklash uchun internet kerak");
+  const ext=(/\.(mp4|mov|webm|m4v)$/i.exec(file.name||'')?.[1]||'mp4').toLowerCase(), type=file.type||(ext==='webm'?'video/webm':ext==='mov'?'video/quicktime':'video/mp4');
+  const path=`${pid}/v${Date.now()}.${ext==='m4v'?'mp4':ext}`;
+  const {error}=await db.storage.from('products').upload(path,file,{contentType:type,cacheControl:'31536000'}); if(error) throw error;
+  return db.storage.from('products').getPublicUrl(path).data.publicUrl;
+}
+/* Ochiq URL dan papkadagi fayl yo'lini topib o'chiradi (xato bo'lsa jim — ro'yxatdan baribir olib tashlangan) */
+function storageDrop(url){
+  const m=/\/storage\/v1\/object\/public\/products\/(.+)$/.exec(String(url||'')); if(!m) return;
+  db.storage.from('products').remove([decodeURIComponent(m[1])]).catch(()=>{});
+}
 function pExtraModal(id){
   const p=S.products.find(x=>x.id===id); if(!p) return;
   const w=p.warranty||warLoad(p.id,p.line), ch=(FT().channels||{})[p.line]||'', last=(S.chPosts||[]).find(c=>c.productId===id);
@@ -1881,6 +1900,9 @@ function pExtraModal(id){
     <div class="full"><div class="small muted" style="margin-bottom:6px">RASMLAR (${(p.photos||[]).length}/10) — birinchisi asosiy; Telegram kanalga albom bo'lib ketadi</div>
       <div class="phgal" id="pxGal">${(p.photos||[]).map((u,i)=>`<div class="ph ${i?'':'main'}" style="background-image:url('${esc(u)}')"><button type="button" class="phx" data-phdel="${id}" data-i="${i}" title="O'chirish">✕</button>${i?`<button type="button" class="phm" data-phmain="${id}" data-i="${i}" title="Asosiy qilish">★</button>`:''}</div>`).join('')||'<span class="small muted">Hali rasm yo\'q</span>'}</div>
       <label style="margin-top:8px">Rasm qo'shish (bir nechtasini tanlash mumkin)<input id="px_file" type="file" accept="image/*" multiple><span class="small muted" style="text-transform:none;letter-spacing:0">Telefonda kamera bilan suratga olish mumkin. "Saqlash" bosilganda yuklanadi.</span></label><div id="px_prev" class="phgal"></div></div>
+    <div class="full"><div class="small muted" style="margin-bottom:6px">VIDEOLAR (${(p.videos||[]).length}/${VID_MAX}) — mp4, Instagram story (1080×1920) ham bo'ladi; ${VID_MB} MB gacha. Telegram kanalga rasmlar bilan birga ketadi</div>
+      <div class="vidgal" id="pxVid">${(p.videos||[]).map((u,i)=>`<div class="vd"><video src="${esc(u)}" controls playsinline preload="metadata"></video><div class="row" style="gap:6px;justify-content:center"><label class="btnlike sm" title="Boshqa video bilan almashtirish">↻ Almashtirish<input type="file" accept="video/*" data-vrep="${id}" data-i="${i}" hidden></label><button type="button" class="sm" data-vdel="${id}" data-i="${i}" title="O'chirish">✕ O'chirish</button></div></div>`).join('')||'<span class="small muted">Hali video yo\'q</span>'}</div>
+      ${(p.videos||[]).length<VID_MAX?`<label style="margin-top:8px">Video qo'shish<input id="px_vid" type="file" accept="video/*" ${VID_MAX-(p.videos||[]).length>1?'multiple':''}><span class="small muted" style="text-transform:none;letter-spacing:0">Telefonda kamera bilan olish ham mumkin. "Saqlash" bosilganda yuklanadi. Internet kerak.</span></label><div id="px_vprev" class="vidgal"></div>`:''}</div>
     <label>Holati<select id="px_cond">${condOpts(p.cond)}</select></label>
     ${warFields('px',w)}
     <label>Kam qolganda ogohlantirish: shundan kam bo'lsa<input id="px_min" type="number" min="0" step="1" value="${p.minQty??''}" placeholder="Bo'lim bo'yicha: ${+(FT().minQty||{})[p.line]||0}" class="num"><span class="small muted" style="text-transform:none;letter-spacing:0">0 — bu tovar uchun ogohlantirmaslik</span></label>
@@ -2149,7 +2171,7 @@ async function refresh() {
       oklad: +(payMap[p.id]?.oklad || 0), kpi: +(payMap[p.id]?.kpi || 0), kpiBase: payMap[p.id]?.kpi_base || 'foyda', fixedKpi: payMap[p.id]?.fixed_kpi || {},
     })),
     products: prods.map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, line: p.line, cond: p.cond === 'bu' ? 'bu' : 'yangi', qty: p.qty, sellUsd: +p.sell_usd, sellUzs: p.sell_uzs == null ? null : +p.sell_uzs, lastIn: ms(p.last_in || p.created_at), costUsd: costMap[p.id] ?? 0,
-      warranty: p.warranty && typeof p.warranty === 'object' ? p.warranty : null, photo: p.photo || '', photos: Array.isArray(p.photos) && p.photos.length ? p.photos.filter(Boolean) : (p.photo ? [p.photo] : []), minQty: p.min_qty == null ? null : +p.min_qty })),
+      warranty: p.warranty && typeof p.warranty === 'object' ? p.warranty : null, photo: p.photo || '', photos: Array.isArray(p.photos) && p.photos.length ? p.photos.filter(Boolean) : (p.photo ? [p.photo] : []), videos: Array.isArray(p.videos) ? p.videos.filter(Boolean) : [], minQty: p.min_qty == null ? null : +p.min_qty })),
     clients: cls.map((c) => ({ phone: c.phone, name: c.name, tg: !!c.tg_chat_id })),
     repairs: reps.map((r) => ({
       talon: r.talon, ts: ms(r.created_at), phone: r.client_phone, phone2: r.client_phone2 || '', phoneOld: r.client_phone_old || '', name: r.client_name, device: r.device, model: r.model || '',
@@ -2507,11 +2529,18 @@ document.addEventListener('submit', async (e) => {
       await act(() => settingsUpd({ features: f }), 'Saqlandi');
     }
     if (id === 'pxF') {
-      const pid = e.target.dataset.p, files = [...(document.getElementById('px_file').files || [])], file = files[0], btn = e.target.querySelector('button.pri');
+      const pid = e.target.dataset.p, files = [...(document.getElementById('px_file').files || [])], vids = [...(document.getElementById('px_vid')?.files || [])], file = files[0] || vids[0], btn = e.target.querySelector('button.pri');
       const body = { warranty: { n: Math.max(0, Math.round(+v('px_wn') || 0)), u: v('px_wu') || 'oy' }, min_qty: v('px_min') === '' ? '' : String(Math.max(0, Math.round(+v('px_min')))), cond: v('px_cond') || 'yangi' };
-      if (btn) { btn.disabled = true; btn.textContent = file ? 'Rasm yuklanmoqda…' : 'Saqlanmoqda…'; }
+      if (btn) { btn.disabled = true; btn.textContent = vids.length ? 'Video yuklanmoqda…' : file ? 'Rasm yuklanmoqda…' : 'Saqlanmoqda…'; }
       try {
         if (files.length) { const cur = [...(S.products.find((x) => x.id === pid)?.photos || [])]; for (const f of files.slice(0, Math.max(0, 10 - cur.length))) cur.push(await uploadPhoto(f, pid)); body.photos = cur; }
+        if (vids.length) {
+          if (S.products.find((x) => x.id === pid)?.offline) throw new Error('Tovar hali serverga yetib bormagan — internet kelgach video qo\'shing');
+          const cur = [...(S.products.find((x) => x.id === pid)?.videos || [])], add = vids.slice(0, Math.max(0, VID_MAX - cur.length));
+          add.forEach(vidCheck);
+          for (const [k, f] of add.entries()) { if (btn) btn.textContent = `Video yuklanmoqda… ${k + 1}/${add.length}`; cur.push(await uploadVideo(f, pid)); }
+          body.videos = cur;
+        }
         await act(() => db.rpc('product_set_extra', { p_id: pid, p: body }).then(must0), 'Saqlandi');
         warSave(pid, body.warranty.n, body.warranty.u); pExtraModal(pid);
       } finally { if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = 'Saqlash'; } }
@@ -2636,6 +2665,15 @@ document.addEventListener('change', async (e) => {
     if (t.id === 'k_cur') setKCur(t.value);
     if (t.id === 'mvFilter') { mvFilter = t.value; keepScroll(render); }
     if (t.id === 'anFrom' || t.id === 'anTo') { anFrom = document.getElementById('anFrom').value; anTo = document.getElementById('anTo').value; keepScroll(render); }
+    if (t.id === 'px_vid') { const box = document.getElementById('px_vprev'); try { [...t.files].forEach(vidCheck); if (box) box.innerHTML = [...t.files].map((f) => `<div class="vd" style="opacity:.75" title="Saqlash bosilganda yuklanadi"><video src="${URL.createObjectURL(f)}" muted playsinline preload="metadata"></video><div class="small muted">${esc(f.name)} · ${(f.size / 1048576).toFixed(1)} MB</div></div>`).join(''); } catch (er) { t.value = ''; if (box) box.innerHTML = ''; toast(er.message); } }
+    if (t.dataset.vrep) {
+      const pid = t.dataset.vrep, i = +t.dataset.i, f = t.files?.[0], pr = S.products.find((x) => x.id === pid); if (!f || !pr) return;
+      const lab = t.closest('label'); if (lab) lab.firstChild.textContent = 'Yuklanmoqda… ';
+      try {
+        const old = (pr.videos || [])[i], url = await uploadVideo(f, pid), vv = [...(pr.videos || [])]; vv[i] = url;
+        await act(() => db.rpc('product_set_extra', { p_id: pid, p: { videos: vv } }).then(must0), 'Video almashtirildi'); storageDrop(old); pExtraModal(pid);
+      } catch (er) { if (!er?._shown) toast(er?.message || String(er)); if (lab && document.body.contains(lab)) lab.firstChild.textContent = '↻ Almashtirish'; }
+    }
     if (t.id === 'px_file') { const box = document.getElementById('px_prev'); if (box) box.innerHTML = [...t.files].map((f) => `<div class="ph" style="background-image:url('${URL.createObjectURL(f)}');opacity:.7" title="Saqlash bosilganda yuklanadi"></div>`).join(''); }
     if (t.id === 'ck_tz' || t.id === 'ck_adj' || t.id === 'ck_sync') { CLK.tz = document.getElementById('ck_tz').value; CLK.adj = +document.getElementById('ck_adj').value || 0; CLK.sync = document.getElementById('ck_sync').checked; const pv = document.getElementById('ckPrev'); if (pv) pv.textContent = dts(nowFix()); }
     if (t.dataset.cp != null || t.dataset.cd != null || t.dataset.cu != null) {
@@ -2735,6 +2773,13 @@ document.addEventListener('click', async (e) => {
       const ph = [...(pr.photos || [])];
       if (b.dataset.phdel) ph.splice(i, 1); else ph.unshift(...ph.splice(i, 1));
       await act(() => db.rpc('product_set_extra', { p_id: pid, p: { photos: ph } }).then(must0), b.dataset.phdel ? "Rasm o'chirildi" : 'Asosiy rasm almashtirildi');
+      pExtraModal(pid);
+    }
+    if (b.dataset.vdel) {
+      const pid = b.dataset.vdel, i = +b.dataset.i, pr = S.products.find((x) => x.id === pid); if (!pr) return;
+      if (!confirm("Video o'chirilsinmi?")) return;
+      const vv = [...(pr.videos || [])], [old] = vv.splice(i, 1);
+      await act(() => db.rpc('product_set_extra', { p_id: pid, p: { videos: vv } }).then(must0), "Video o'chirildi"); storageDrop(old);
       pExtraModal(pid);
     }
     if (b.dataset.share) await shareProduct(b.dataset.share);
