@@ -5,6 +5,7 @@
 // 4) Kam qolgan tovarlar haqida guruhga ogohlantirish
 // 5) Yangi tovarlarni Telegram kanallarga joylash
 // 6) Dushanba kuni haftalik, oyning 1-kuni oylik tahlil
+// 8) Tayyor reklama rasm/videolarini rahbarga tasdiqlash tugmalari bilan yuborish
 // 7) Ustaxona nazorati: qabul/diagnostikadagi qurilmalar bo'yicha guruhga so'rov (javob bo'lmasa har 30 daqiqada qayta)
 import { admin, ABED_KB, attPrompt, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm, TG } from '../_shared/common.ts';
 
@@ -42,6 +43,7 @@ Deno.serve(async (req) => {
     try { done.push(`reminded:${await remindCredit(db, s, day)}`); } catch (e) { done.push('remind-err:' + e); }
     try { done.push(`low:${await lowStock(db, s)}`); } catch (e) { done.push('low-err:' + e); }
     try { done.push(`posted:${await channelPosts(db, s)}`); } catch (e) { done.push('post-err:' + e); }
+    try { const k = await adDrafts(db, s); if (k) done.push(`ads:${k}`); } catch (e) { done.push('ads-err:' + e); }
     try { done.push(`asked:${await askRepairs(db, s, hm, force === 'diag')}`); } catch (e) { done.push('ask-err:' + e); }
     try { const k = await dailyAsks(db, s, day, hm, force); if (k) done.push('daily:' + k); } catch (e) { done.push('daily-err:' + e); }
     const f = s.features || {};
@@ -579,6 +581,54 @@ async function channelPosts(db: Db, s: any) {
       if (it.manual && s.tg?.group) {
         await tg('sendMessage', { chat_id: s.tg.group, text: `❗️ Kanalga joylab bo'lmadi: ${p?.name || ''}\n${m}\n\nBot kanalga admin qilib qo'shilganini tekshiring.` }).catch(() => {});
       }
+    }
+  }
+  return n;
+}
+
+/** Rahbar(lar)ning Telegram ID lari: Sozlamalar → "Botda boshqaruvchilar" + Telegram bog'langan rahbar profili */
+async function ownerChats(db: Db, s: any) {
+  const { data } = await db.from('profiles').select('tg_id').eq('role', 'owner').eq('active', true).not('tg_id', 'is', null);
+  return [...new Set([...(s.tg?.admins || []), ...(data || []).map((x: any) => x.tg_id)].map(String).filter((x) => /^-?\d+$/.test(x)))];
+}
+
+/** Reklama qoralamalari: faylni papkaga ko'chirib, rahbarga ✅/❌ tugmalari bilan yuboradi */
+async function adDrafts(db: Db, s: any) {
+  const { data: q, error } = await db.from('ad_drafts').select('id, kind, src_url, caption, products(id, name)').eq('status', 'kutilmoqda').order('id').limit(6);
+  if (error) throw error;
+  if (!q?.length) return 0;
+  const chats = await ownerChats(db, s);
+  if (!chats.length) throw new Error("rahbarning Telegram ID si yozilmagan (Sozlamalar → Botda boshqaruvchilar)");
+  let n = 0;
+  for (const d of q) {
+    const p: any = Array.isArray(d.products) ? d.products[0] : d.products;
+    try {
+      const r = await fetch(d.src_url);
+      if (!r.ok) throw new Error(`fayl olinmadi: HTTP ${r.status}`);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      if (buf.length > 20 * 1024 * 1024) throw new Error('fayl 20 MB dan katta');
+      const ext = (/\.(mp4|mov|webm|png|jpe?g|webp)(?:$|\?)/i.exec(d.src_url)?.[1] || (d.kind === 'video' ? 'mp4' : 'jpg')).toLowerCase().replace('jpeg', 'jpg');
+      const type = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[ext] || 'application/octet-stream';
+      const path = `${p.id}/reklama-${d.id}.${ext}`;
+      const up = await db.storage.from('products').upload(path, buf, { contentType: type, upsert: true, cacheControl: '31536000' });
+      if (up.error) throw up.error;
+      const fileUrl = db.storage.from('products').getPublicUrl(path).data.publicUrl;
+      const cap = [`🆕 Reklama tayyor — ${String(p.name).split('|')[0].trim()}`, d.kind === 'video' ? '🎬 Video' : '🖼 Rasm', ...(d.caption ? ['', String(d.caption)] : []), '',
+        "✅ Tasdiqlasangiz, dasturda shu tovarning " + (d.kind === 'video' ? 'videolariga' : 'rasmlariga') + " qo'shiladi."].join('\n').slice(0, 1024);
+      const kb = JSON.stringify({ inline_keyboard: [[{ text: '✅ Tasdiqlash', callback_data: `rk:ok:${d.id}` }, { text: '❌ Rad etish', callback_data: `rk:no:${d.id}` }]] });
+      const sent: { chat: string; msg: number }[] = [];
+      for (const chat of chats) {
+        const f = new FormData();
+        f.append('chat_id', chat); f.append('caption', cap); f.append('reply_markup', kb);
+        if (d.kind === 'video') { f.append('supports_streaming', 'true'); f.append('video', new Blob([buf], { type }), `reklama-${d.id}.${ext}`); }
+        else f.append('photo', new Blob([buf], { type }), `reklama-${d.id}.${ext}`);
+        try { const m = await tgForm(d.kind === 'video' ? 'sendVideo' : 'sendPhoto', f); sent.push({ chat, msg: m.message_id }); } catch (e) { console.error('ad send', chat, e); }
+      }
+      if (!sent.length) throw new Error('Telegramga yuborib bo\'lmadi (rahbar botga /start bosganmi?)');
+      await db.from('ad_drafts').update({ status: 'yuborildi', file_url: fileUrl, sent, error: null }).eq('id', d.id);
+      n++;
+    } catch (e) {
+      await db.from('ad_drafts').update({ status: 'xato', error: String((e as Error)?.message || e).slice(0, 300) }).eq('id', d.id);
     }
   }
   return n;
