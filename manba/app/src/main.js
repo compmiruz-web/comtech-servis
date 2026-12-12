@@ -121,7 +121,7 @@ function warFields(pre,w,withFrom,from){
 function labelHtml(p,size,price,war){const c=lineOf(p.line); const wt=war?warText(war.n,war.u):'';
   const [w,h]=dims(size), fs=Math.max(6.5,Math.min(w*.215,h*.31)).toFixed(1);
   return `<div class="label" style="width:${w}mm;height:${h}mm;font-size:${fs}px;--bch:${(h*.21).toFixed(1)}mm"><div class="lt"><span>${esc(brandOf(p.line))}</span><span>${esc(c.phone)}</span></div>
-  <div class="ln">${esc(p.name).replace(/\|/g,'|<wbr>')}</div>${price?`<div class="lp">${fmt(priceUzs(p))} <span style="font-size:.5em">so'm</span></div>`:''}${wt?`<div style="font-weight:800;font-size:.95em">KAFOLAT: ${esc(wt.toUpperCase())}</div>`:''}
+  <div class="ln">${isBU(p)?'<b>B/U</b> · ':''}${esc(p.name).replace(/\|/g,'|<wbr>')}</div>${price?`<div class="lp">${fmt(priceUzs(p))} <span style="font-size:.5em">so'm</span></div>`:''}${wt?`<div style="font-weight:800;font-size:.95em">KAFOLAT: ${esc(wt.toUpperCase())}</div>`:''}
   <div>${code128Svg(p.barcode,40)}<div class="bn">${esc(p.barcode)}</div></div>
   ${war&&war.noct?'':`<div class="lf">${c.telegram?`<div><b>Telegram</b> ${esc(c.telegram)}</div>`:''}${c.instagram?`<div><b>Instagram</b> ${esc(c.instagram)}</div>`:''}</div>`}</div>`;}
 // Matn yorliqqa sig'maguncha shriftni kichraytiradi (to'liq parametrlar ko'rinsin)
@@ -161,7 +161,7 @@ function receiptModal(sale){const c=S.company; const bl=sale.items[0]?.line||'ko
   <div class="kv"><span>Sana:</span><span>${dts(sale.ts)}</span></div>
   <div class="kv"><span>Chek №:</span><span>${sale.no||''}</span></div>
   <div class="kv"><b>Chek berdi:</b><b>${esc(uName(sale.userId))}</b></div><hr>
-  ${sale.items.map(i=>`<div>${esc(i.name)}</div>${i.listUzs>i.priceUzs?`<div class="kv"><span>Asl narx: ${fmt(i.listUzs)}</span><span>chegirma −${fmt((i.listUzs-i.priceUzs)*i.qty)}</span></div>`:''}<div class="kv"><span>${i.qty} × ${fmt(i.priceUzs)}</span><span>${fmt(i.qty*i.priceUzs)}</span></div>`).join('')}<hr>
+  ${sale.items.map(i=>`<div>${isBU(i)?'<b>[B/U]</b> ':''}${esc(i.name)}</div>${i.listUzs>i.priceUzs?`<div class="kv"><span>Asl narx: ${fmt(i.listUzs)}</span><span>chegirma −${fmt((i.listUzs-i.priceUzs)*i.qty)}</span></div>`:''}<div class="kv"><span>${i.qty} × ${fmt(i.priceUzs)}</span><span>${fmt(i.qty*i.priceUzs)}</span></div>`).join('')}<hr>
   <div class="kv" style="font-size:13px;font-weight:800"><span>JAMI:</span><span>${fmt(sale.totalUzs)} so'm</span></div>
   <div class="kv"><span>Dollarda:</span><span>≈ ${usd(sale.totalUzs/(sale.rate||S.rate))} (1$=${fmt(sale.rate||S.rate)})</span></div>
   <div class="kv"><span>To'lov:</span><span>${esc(PAYN[sale.pay]||sale.pay)}</span></div><hr>
@@ -309,7 +309,7 @@ function vSotuv(){
     <h2>Savat</h2>
     ${cart.length?`<div class="tbl"><table><thead><tr><th>Tovar</th><th class="r">Soni</th><th class="r">Summa</th><th></th></tr></thead><tbody>
     ${cart.map((c,i)=>{const lp=c.listUzs||c.priceUzs, dsc=lp-c.priceUzs, pct=lp?dsc/lp*100:0;
-      return `<tr><td>${esc(c.name)}<div class="small num">${both(c.priceUzs)}</div>
+      return `<tr><td>${esc(c.name)}${condTag(c)}<div class="small num">${both(c.priceUzs)}</div>
       ${dsc>0?`<div class="small"><s class="muted num">${fmt(lp)}</s> <span class="chip warn" style="font-size:11px;padding:1px 8px">−${pct.toFixed(1).replace('.0','')}% · −${fmt(dsc)} so'm</span></div>`:''}
       ${canDisc()?`<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap;align-items:center">
         <span class="small muted">Chegirma</span><input data-cd="${i}" type="number" min="0" step="any" value="${c.dv||''}" placeholder="0" class="num" style="width:90px;padding:4px 8px" aria-label="Chegirma miqdori">
@@ -389,17 +389,21 @@ function salesTable(list){
   return `<div class="tbl"><table><thead><tr><th>№ / vaqt</th><th>Tovarlar</th><th>Sotuvchi</th><th>To'lov</th><th class="r">Summa</th>${owner()?'<th class="r">Foyda</th>':''}<th></th></tr></thead><tbody>
   ${list.slice().reverse().map(s=>{const late=s.enteredTs&&dayOf(s.enteredTs)!==dayOf(s.ts);
     return `<tr data-ts="${s.ts||0}"><td class="num">${s.no?'№'+s.no:''}<div class="small muted num">${late?`${dS(s.ts)} · kiritildi ${dts(s.enteredTs)}`:tS(s.ts)}</div></td>
-  <td>${s.talon?`<div class="small muted">🧩 Talon №${tn(s.talon)} uchun</div>`:''}${s.items.map(i=>{const b=returnedQty(i.id);return esc(i.name)+' ×'+i.qty+(b?` <span class="chip bad" style="font-size:11px;padding:1px 7px">${b} qaytgan</span>`:'');}).join('<br>')}</td><td>${esc(uName(s.userId))}</td><td>${esc(s.pay)}</td><td class="r num">${fmt(s.totalUzs)}</td>
+  <td>${s.talon?`<div class="small muted">🧩 Talon №${tn(s.talon)} uchun</div>`:''}${s.items.map(i=>{const b=returnedQty(i.id);return esc(i.name)+condTag(i)+' ×'+i.qty+(b?` <span class="chip bad" style="font-size:11px;padding:1px 7px">${b} qaytgan</span>`:'');}).join('<br>')}</td><td>${esc(uName(s.userId))}</td><td>${esc(s.pay)}</td><td class="r num">${fmt(s.totalUzs)}</td>
   ${owner()?`<td class="r num">${fmt(saleProfit(s))}</td>`:''}
   <td><div class="row" style="flex-wrap:nowrap"><button class="sm" data-receipt="${s.id}">Chek</button>${canReturn()?`<button class="sm" data-return="${s.id}">Vazvrat</button>`:''}${owner()?`<button class="sm" data-sedit="${s.id}" title="Narx, soni, to'lov turi, vaqtini o'zgartirish">✎</button>${S.mods.salary?`<button class="sm" data-kpisale="${s.id}" title="Shu sotuv uchun sotuvchiga qo'lda KPI">${(S.kbon||[]).some(k=>k.saleId===s.id)?'✅ KPI':'+ KPI'}</button>`:''}`:''}</div></td></tr>`}).join('')}</tbody></table></div>`;
 }
 const saleCost=s=>s.items.reduce((a,i)=>a+i.costUsd*i.rate*i.qty,0);
 const saleProfit=s=>s.totalUzs-saleCost(s);
+// Tovar holati: "yangi" yoki "bu" (B/U, ishlatilgan)
+const isBU=x=>(x&&x.cond)==='bu';
+const condTag=(x,both)=>isBU(x)?'<span class="chip warn" style="font-size:11px;padding:1px 7px;margin-left:4px" title="Ishlatilgan (B/U) tovar">♻ B/U</span>':(both?'<span class="chip ok" style="font-size:11px;padding:1px 7px;margin-left:4px">🆕 Yangi</span>':'');
+const condOpts=c=>`<option value="yangi" ${c!=='bu'?'selected':''}>🆕 Yangi</option><option value="bu" ${c==='bu'?'selected':''}>♻ B/U (ishlatilgan)</option>`;
 function addToCart(p){
   const inCart=cart.find(c=>c.id===p.id);
   const have=inCart?inCart.qty:0;
   if(have+1>p.qty){toast(p.qty?`Omborda faqat ${p.qty} dona bor`:`${p.name}: omborda qolmagan (0 dona) — avval kirim qiling`);return;}
-  if(inCart) inCart.qty++; else cart.push({id:p.id,name:p.name,line:p.line,qty:1,priceUzs:priceUzs(p),listUzs:priceUzs(p),costUsd:p.costUsd});
+  if(inCart) inCart.qty++; else cart.push({id:p.id,name:p.name,line:p.line,cond:p.cond,qty:1,priceUzs:priceUzs(p),listUzs:priceUzs(p),costUsd:p.costUsd});
   render(); setTimeout(()=>document.getElementById('scanIn')?.focus(),0);
 }
 
@@ -456,21 +460,21 @@ function nameSim(q,name){
   const extra=Math.max(0,T.length-Q.length); sc-=Math.min(0.08,extra*0.01); // juda uzun nomlar biroz pastroq
   return Math.max(0,Math.min(1,sc));
 }
-function similarProducts(q,limit=6,except=''){
+function similarProducts(q,limit=6,except='',cond=''){
   const v=nmNorm(q); if(v.replace(/ /g,'').length<3) return [];
   return S.products.filter(p=>p.barcode!==except).map(p=>({p,s:nameSim(q,p.name)})).filter(x=>x.s>=0.55)
-    .sort((a,b)=>b.s-a.s||(b.p.lastIn||0)-(a.p.lastIn||0)).slice(0,limit);
+    .sort((a,b)=>(cond?((b.p.cond||'yangi')===cond)-((a.p.cond||'yangi')===cond):0)||b.s-a.s||(b.p.lastIn||0)-(a.p.lastIn||0)).slice(0,limit);
 }
 function kSuggBox(){
   const box=document.getElementById('k_sugg'), nm=document.getElementById('k_name'), bar=document.getElementById('k_bar'); if(!box||!nm) return;
   const cur=findByCode(bar?.value);
   if(kSuggOff===nm.value.trim()||(cur&&nmNorm(cur.name)===nmNorm(nm.value))){box.innerHTML='';return;}
-  const m=similarProducts(nm.value,6,cur?.barcode);
+  const m=similarProducts(nm.value,6,cur?.barcode,document.getElementById('k_cond')?.value||'');
   if(!m.length){box.innerHTML='';return;}
   box.innerHTML=`<div class="note" style="margin:0;display:grid;gap:6px">
     <div class="row" style="justify-content:space-between;gap:8px"><b>🔎 Omborda shunga o'xshash tovar kiritilgan — eski ma'lumotlar bilan kiritasizmi?</b><button type="button" class="sm" data-ksoff="1" title="Tavsiyani yopish, yangi tovar sifatida kiritish">✕ Yo'q, yangi tovar</button></div>
     ${m.map(({p,s})=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel)">
-      <div style="min-width:0;flex:1"><b>${esc(p.name)}</b> <span class="small muted">· ${Math.round(s*100)}% o'xshash</span>
+      <div style="min-width:0;flex:1"><b>${esc(p.name)}</b>${condTag(p,true)} <span class="small muted">· ${Math.round(s*100)}% o'xshash</span>
         <div class="small muted">${esc(lineNm(p.line||'kompyuter'))} · ${p.qty>0?`omborda <b class="num">${p.qty}</b> dona`:'<span style="color:var(--bad,#e5484d)">tugagan (tarixda)</span>'} · <span class="num">${fmt(priceUzs(p))}</span> so'm${owner()?` · kelish <span class="num">${usd(p.costUsd)}</span>`:''} · oxirgi kirim ${dS(p.lastIn)} · <span class="num">${esc(p.barcode)}</span></div></div>
       <div class="row" style="flex-wrap:nowrap;gap:6px"><button type="button" class="sm pri" data-kuse="${p.id}" title="Shu tovarning o'ziga kirim: shtrix-kod, nom, bo'lim, narxlar eskisidek">Shu tovarga qo'shish</button><button type="button" class="sm" data-kcopy="${p.id}" title="Eski ma'lumotlarni nusxalab, yangi shtrix-kodli alohida tovar">Nusxa — yangi tovar</button></div></div>`).join('')}</div>`;
 }
@@ -481,6 +485,7 @@ function kFill(p,same){
   if(same) k_name.value=p.name;
   if(![...k_line.options].some(o=>o.value===(p.line||'kompyuter'))) k_line.insertAdjacentHTML('beforeend',`<option value="${esc(p.line)}">${esc(lineNm(p.line))}</option>`);
   k_line.value=p.line||'kompyuter';
+  if(same){const kc=document.getElementById('k_cond'); if(kc) kc.value=p.cond||'yangi';}
   if(owner()){ if(p.sellUzs&&kCur!=='uzs') setKCur('uzs'); k_cost.value=kCur==='uzs'?Math.round(p.costUsd*S.rate/1000)*1000:p.costUsd; k_sell.value=kCur==='uzs'?priceUzs(p):p.sellUsd; kConv(); }
   else if(!same){ k_sell.value=kCur==='uzs'?priceUzs(p):p.sellUsd; }
   k_hint.textContent=same?(p.qty>0?`Mavjud tovar: omborda ${p.qty} dona — soni qo'shiladi`:`Tugagan tovar qayta kirim qilinadi (avval 0 dona edi) — yana omborda ko'rinadi`)
@@ -490,16 +495,17 @@ function kFill(p,same){
 }
 
 /* ---------- OMBOR ---------- */
-let oLine='';
+let oLine='', oCond='';
 function vOmbor(){
   const q=oSearch.toLowerCase();
   const zeroN=S.products.filter(p=>p.qty<=0).length; if(!zeroN) oZero=false;
-  const mQ=p=>!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q);
+  const mC=p=>!oCond||(p.cond||'yangi')===oCond;
+  const mQ=p=>(!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q))&&mC(p);
   const zeroHit=q&&!oZero?S.products.filter(p=>p.qty<=0&&mQ(p)).length:0;
   const list=S.products.filter(p=>(oZero?p.qty<=0:(p.qty>0||oLow))&&(!oLow||isLow(p))&&mQ(p)).sort((a,b)=>(timeOrder==='desc'?(b.lastIn||0)-(a.lastIn||0):(a.lastIn||0)-(b.lastIn||0)));
   const stockVal=S.products.reduce((a,p)=>a+p.costUsd*p.qty,0);
   const keys=[...new Set([...lineKeys(),...S.products.map(p=>p.line||'kompyuter')])];
-  const inView=p=>oZero?p.qty<=0:p.qty>0;
+  const inView=p=>(oZero?p.qty<=0:p.qty>0)&&mC(p);
   const secs=keys.map(k=>{const P=S.products.filter(p=>(p.line||'kompyuter')===k&&inView(p)); return {k,t:lineNm(k),n:P.length,q:P.reduce((a,p)=>a+p.qty,0),low:P.filter(isLow).length,val:P.reduce((a,p)=>a+p.costUsd*p.qty,0)};}).filter(x=>x.n||x.k!=='servis');
   if(oLine&&!secs.some(x=>x.k===oLine)) oLine='';
   const shown=secs.filter(x=>(!oLine||x.k===oLine)&&(oLine||list.some(p=>(p.line||'kompyuter')===x.k)));
@@ -509,6 +515,7 @@ function vOmbor(){
       <label class="full">Nomi<input id="k_name" required autocomplete="off" placeholder="Masalan: SSD Samsung 870 EVO 500GB"></label>
       <div class="full" id="k_sugg"></div>
       <label>Bo'lim (etiketka uchun)<span class="row" style="flex-wrap:nowrap"><select id="k_line" style="flex:1">${lineOptions(oLine||'kompyuter')}</select>${lineAddBtn('k_line')}</span></label>
+      <label>Holati<select id="k_cond">${condOpts(oCond)}</select></label>
       <label>Soni<input id="k_qty" type="number" min="1" value="1" required></label>
       <label>Narx valyutasi<select id="k_cur"><option value="usd" ${kCur==='usd'?'selected':''}>Dollarda ($)</option><option value="uzs" ${kCur==='uzs'?'selected':''}>So'mda</option></select></label>
       <label><span id="k_costL">Kelish narxi (${kSym()})</span><input id="k_cost" type="number" step="any" min="0" ${owner()?'required':'placeholder="Mavjud tovarda bo\'sh qoldiring"'}></label>
@@ -519,6 +526,8 @@ function vOmbor(){
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Tovarlar qoldig'i</h2>
     ${owner()?`<span class="chip">Ombor qiymati: <span class="num">${usd(stockVal)}</span></span>`:''}</div>
     <div class="row" style="flex-wrap:nowrap;gap:6px;margin-bottom:12px"><input id="oSearch" placeholder="Qidirish: nomi yoki shtrix-kod" value="${esc(oSearch)}" style="flex:1;min-width:0">${(()=>{const n=S.products.filter(isLow).length;return n||oLow?`<button type="button" class="sm ${oLow?'pri':''}" data-olow="1" title="Buyurtma qilish kerak bo'lgan tovarlar">⚠ Kam qolgan (${n})</button>`:'';})()}${zeroN?`<button type="button" class="sm ${oZero?'pri':''}" data-ozero="1" title="Qoldig'i 0 bo'lgan tovarlar: ro'yxatda ko'rinmaydi, lekin o'chirilmagan — kirim qilinsa yana chiqadi">🗄 Tugaganlar (${zeroN})</button>`:''}</div>
+    ${(()=>{const cnt=c=>S.products.filter(p=>(oZero?p.qty<=0:p.qty>0)&&(p.cond||'yangi')===c).length;
+      return `<div class="row" style="gap:6px;margin:-4px 0 12px;flex-wrap:wrap"><span class="small muted">Holati:</span>${[['','Hammasi'],['yangi','🆕 Yangi ('+cnt('yangi')+')'],['bu','♻ B/U ('+cnt('bu')+')']].map(([k,t])=>`<button type="button" class="sm ${oCond===k?'pri':''}" data-ocond="${k}">${t}</button>`).join('')}</div>`;})()}
     ${oZero?`<p class="small muted" style="margin:-4px 0 10px">Tugagan tovarlar tarixi: hammasi saqlanadi. Kirimda o'xshash nom yozilsa, shu yerdan tavsiya qilinadi; kirim qilinsa yana omborda ko'rinadi.</p>`:zeroHit?`<p class="small muted" style="margin:-4px 0 10px">Yana ${zeroHit} ta tugagan tovar mos keldi — "🗄 Tugaganlar" tugmasida.</p>`:''}
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">
       ${[{k:'',t:oZero?'Tugaganlar — hammasi':'Hammasi',n:S.products.filter(inView).length,q:S.products.reduce((a,p)=>a+p.qty,0),low:S.products.filter(isLow).length,val:stockVal},...secs].map(x=>`<button type="button" data-oline="${esc(x.k)}" style="text-align:left;display:block;height:auto;white-space:normal;padding:10px 12px;border-radius:12px;border:${oLine===x.k?'2px solid var(--accent)':'1px solid var(--line)'};background:${oLine===x.k?'var(--accent-soft)':'var(--panel)'}">
@@ -530,7 +539,7 @@ function vOmbor(){
   ${shown.map(x=>{const L=list.filter(p=>(p.line||'kompyuter')===x.k);
     return `<section class="panel"><div class="row" style="justify-content:space-between;margin-bottom:8px;gap:8px"><h2 style="margin:0">📦 ${esc(x.t)}</h2><span class="small muted">${L.length} xil · <span class="num">${L.reduce((a,p)=>a+p.qty,0)}</span> dona${owner()?` · <span class="num">${usd(L.reduce((a,p)=>a+p.costUsd*p.qty,0))}</span>`:''}</span></div>
     <div class="tbl"><table><thead><tr><th>Kirim vaqti</th><th>Nomi</th><th>Shtrix-kod</th><th class="r">Soni</th>${owner()?'<th class="r">Kelish $</th><th class="r">Sotish $</th>':''}<th class="r">Narxi (so'm)</th><th></th></tr></thead><tbody>
-    ${L.map(p=>`<tr data-ts="${p.lastIn||0}"><td class="num small" style="white-space:nowrap">${dS(p.lastIn)}<br><span class="muted">${tS(p.lastIn)}</span></td><td>${p.photo?'<span title="Rasmi bor">🖼 </span>':''}${esc(p.name)}<div>${p.warranty&&+p.warranty.n?`<span class="chip" style="font-size:11px;padding:1px 8px;margin:3px 0 0 0">🛡 ${esc(warText(p.warranty.n,p.warranty.u))}</span>`:''}</div></td><td class="num small">${esc(p.barcode)}</td>
+    ${L.map(p=>`<tr data-ts="${p.lastIn||0}"><td class="num small" style="white-space:nowrap">${dS(p.lastIn)}<br><span class="muted">${tS(p.lastIn)}</span></td><td>${p.photo?'<span title="Rasmi bor">🖼 </span>':''}${esc(p.name)}${condTag(p)}<div>${p.warranty&&+p.warranty.n?`<span class="chip" style="font-size:11px;padding:1px 8px;margin:3px 0 0 0">🛡 ${esc(warText(p.warranty.n,p.warranty.u))}</span>`:''}</div></td><td class="num small">${esc(p.barcode)}</td>
     <td class="r">${isLow(p)||p.qty===0?`<span class="chip ${p.qty?'warn':'bad'} num" title="${isLow(p)?'Kam qoldi — buyurtma qilish kerak':''}">${p.qty}</span>`:`<span class="num">${p.qty}</span>`}</td>
     ${owner()?`<td class="r num">${usd(p.costUsd)}</td><td class="r num">${p.sellUzs?`<span title="So'mda qat'iy narx — kurs o'zgarsa ham o'zgarmaydi">${fmt(p.sellUzs)} so'm</span>`:usd(p.sellUsd)}</td>`:''}
     <td class="r num">${fmt(priceUzs(p))}<div class="small muted">${usd(usdP(p))}</div></td><td><div class="row" style="flex-wrap:nowrap">${owner()?`<button class="sm" data-pedit="${p.id}" title="Barcha parametrlarni o'zgartirish">✎</button>`:''}${canStock()?`<button class="sm" data-pextra="${p.id}" title="Rasmlar, Telegram/Instagram post, kafolat, kam qoldiq chegarasi">🖼 Rasm</button>`:''}<button class="sm" data-label="${p.id}">Etiketka</button><button class="sm" data-stk="p${p.id}">Yopishtirgich</button></div></td></tr>`).join('')}
@@ -559,6 +568,7 @@ function productEditModal(id){
     <label>Shtrix-kod<span class="row" style="flex-wrap:nowrap"><input id="pe_bar" required value="${esc(p.barcode)}" class="num"><button type="button" class="sm" data-cam="pe_bar">📷</button><button type="button" class="sm" data-genbar="pe_bar">Yangi</button></span></label>
     <div class="row" style="flex-wrap:nowrap;gap:10px"><label style="flex:1">Bo'lim<span class="row" style="flex-wrap:nowrap"><select id="pe_line" style="flex:1">${lineOptions(p.line||'kompyuter')}</select>${lineAddBtn('pe_line')}</span></label>
     <label style="flex:1">Omborda (dona)<input id="pe_qty" type="number" min="0" step="1" value="${p.qty}" class="num"></label></div>
+    <label>Holati<select id="pe_cond">${condOpts(p.cond)}</select></label>
     <label>Kelish narxi (1 dona)<span class="row" style="flex-wrap:nowrap"><input id="pe_cost" type="number" min="0" step="any" value="${p.costUsd}" class="num" style="flex:1"><select id="pe_ccur" style="width:auto"><option value="usd" selected>$</option><option value="uzs">so'm</option></select></span></label>
     <label>Sotish narxi (1 dona)<span class="row" style="flex-wrap:nowrap"><input id="pe_sell" type="number" min="0" step="any" value="${cur==='uzs'?p.sellUzs:p.sellUsd}" class="num" style="flex:1"><select id="pe_scur" style="width:auto"><option value="usd" ${cur==='usd'?'selected':''}>$ (kurs bo'yicha)</option><option value="uzs" ${cur==='uzs'?'selected':''}>so'm (qat'iy)</option></select></span></label>
     <p class="small muted" style="margin:0" id="pe_hint">Kurs: 1$ = ${fmt(S.rate)} so'm. Soni o'zgarsa, ombor tarixiga "Tuzatish" bo'lib yoziladi.</p>
@@ -1595,7 +1605,7 @@ function showSugg(q){
   const v = String(q||'').trim();
   if (v.length < 2 || S.products.some((p) => p.barcode === v)) { box.innerHTML = ''; return; }
   const m = findProducts(v);
-  box.innerHTML = m.slice(0, 10).map((p) => `<button type="button" data-add="${p.id}"><span>${esc(p.name)} <span class="muted small">· ${p.qty} dona</span></span><span class="num" style="text-align:right">${fmt(priceUzs(p))} so'm<div class="small muted">${usd(usdP(p))}</div></span></button>`).join('')
+  box.innerHTML = m.slice(0, 10).map((p) => `<button type="button" data-add="${p.id}"><span>${esc(p.name)}${condTag(p)} <span class="muted small">· ${p.qty} dona</span></span><span class="num" style="text-align:right">${fmt(priceUzs(p))} so'm<div class="small muted">${usd(usdP(p))}</div></span></button>`).join('')
     || `<div class="small muted" style="padding:6px 8px">"${esc(v)}" bo'yicha tovar topilmadi</div>`;
 }
 function payModal(id){
@@ -1721,6 +1731,7 @@ function pExtraModal(id){
     <div class="full"><div class="small muted" style="margin-bottom:6px">RASMLAR (${(p.photos||[]).length}/10) — birinchisi asosiy; Telegram kanalga albom bo'lib ketadi</div>
       <div class="phgal" id="pxGal">${(p.photos||[]).map((u,i)=>`<div class="ph ${i?'':'main'}" style="background-image:url('${esc(u)}')"><button type="button" class="phx" data-phdel="${id}" data-i="${i}" title="O'chirish">✕</button>${i?`<button type="button" class="phm" data-phmain="${id}" data-i="${i}" title="Asosiy qilish">★</button>`:''}</div>`).join('')||'<span class="small muted">Hali rasm yo\'q</span>'}</div>
       <label style="margin-top:8px">Rasm qo'shish (bir nechtasini tanlash mumkin)<input id="px_file" type="file" accept="image/*" multiple><span class="small muted" style="text-transform:none;letter-spacing:0">Telefonda kamera bilan suratga olish mumkin. "Saqlash" bosilganda yuklanadi.</span></label><div id="px_prev" class="phgal"></div></div>
+    <label>Holati<select id="px_cond">${condOpts(p.cond)}</select></label>
     ${warFields('px',w)}
     <label>Kam qolganda ogohlantirish: shundan kam bo'lsa<input id="px_min" type="number" min="0" step="1" value="${p.minQty??''}" placeholder="Bo'lim bo'yicha: ${+(FT().minQty||{})[p.line]||0}" class="num"><span class="small muted" style="text-transform:none;letter-spacing:0">0 — bu tovar uchun ogohlantirmaslik</span></label>
     <div class="full row" style="justify-content:space-between;gap:8px"><span class="row" style="gap:8px">${ch?`<button type="button" data-chpost="${id}">📢 Telegram: ${esc(ch)}</button>`:`<span class="small muted">Bu bo'lim uchun Telegram kanal yozilmagan${owner()?' (Sozlamalar → Avtomatik xabarlar va kanallar)':''}</span>`}<button type="button" data-share="${id}" title="Rasm va tayyor matn — Instagram yoki boshqa ilovaga">📷 Instagram'ga post</button></span>
@@ -1928,7 +1939,7 @@ async function loadDay(d) {
     must(db.from('sale_returns').select('*, sale_items(name, sale_item_costs(cost_usd, rate)), sales(no)').gte('created_at', a).lte('created_at', b)),
   ]);
   extraSales[d] = ss.map((s) => ({ id: s.id, no: s.no, ts: ms(s.created_at), enteredTs: ms(s.entered_at), userId: s.user_id, talon: s.repair_talon || null, pay: s.pay, totalUzs: +s.total_uzs, rate: +s.rate || 0,
-    items: (s.sale_items || []).map((i) => { const c = one(i.sale_item_costs); return { id: i.id, name: i.name, line: i.line, qty: i.qty, priceUzs: +i.price_uzs, listUzs: +(i.list_price_uzs || i.price_uzs), costUsd: +(c?.cost_usd || 0), rate: +(c?.rate || s.rate) }; }) }));
+    items: (s.sale_items || []).map((i) => { const c = one(i.sale_item_costs); return { id: i.id, name: i.name, line: i.line, cond: i.cond || '', qty: i.qty, priceUzs: +i.price_uzs, listUzs: +(i.list_price_uzs || i.price_uzs), costUsd: +(c?.cost_usd || 0), rate: +(c?.rate || s.rate) }; }) }));
   extraReturns[d] = rr.map(mapReturn);
 }
 async function refresh() {
@@ -1985,7 +1996,7 @@ async function refresh() {
       canExpense: p.can_expense, seeSalary: p.see_salary, canDebt: p.can_debt, canReturn: p.can_return, canCredit: p.can_credit, canStock: p.can_stock, canDiscount: p.can_discount, tgId: p.tg_id || '',
       oklad: +(payMap[p.id]?.oklad || 0), kpi: +(payMap[p.id]?.kpi || 0), kpiBase: payMap[p.id]?.kpi_base || 'foyda', fixedKpi: payMap[p.id]?.fixed_kpi || {},
     })),
-    products: prods.map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, line: p.line, qty: p.qty, sellUsd: +p.sell_usd, sellUzs: p.sell_uzs == null ? null : +p.sell_uzs, lastIn: ms(p.last_in || p.created_at), costUsd: costMap[p.id] ?? 0,
+    products: prods.map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, line: p.line, cond: p.cond === 'bu' ? 'bu' : 'yangi', qty: p.qty, sellUsd: +p.sell_usd, sellUzs: p.sell_uzs == null ? null : +p.sell_uzs, lastIn: ms(p.last_in || p.created_at), costUsd: costMap[p.id] ?? 0,
       warranty: p.warranty && typeof p.warranty === 'object' ? p.warranty : null, photo: p.photo || '', photos: Array.isArray(p.photos) && p.photos.length ? p.photos.filter(Boolean) : (p.photo ? [p.photo] : []), minQty: p.min_qty == null ? null : +p.min_qty })),
     clients: cls.map((c) => ({ phone: c.phone, name: c.name, tg: !!c.tg_chat_id })),
     repairs: reps.map((r) => ({
@@ -1995,7 +2006,7 @@ async function refresh() {
     })),
     sales: sales.map((s) => ({
       id: s.id, no: s.no, ts: ms(s.created_at), enteredTs: ms(s.entered_at), userId: s.user_id, pay: s.pay, totalUzs: +s.total_uzs, rate: +s.rate || 0,
-      items: (s.sale_items || []).map((i) => { const c = one(i.sale_item_costs); return { id: i.id, name: i.name, line: i.line, qty: i.qty, priceUzs: +i.price_uzs, listUzs: +(i.list_price_uzs || i.price_uzs), costUsd: +(c?.cost_usd || 0), rate: +(c?.rate || s.rate) }; }),
+      items: (s.sale_items || []).map((i) => { const c = one(i.sale_item_costs); return { id: i.id, name: i.name, line: i.line, cond: i.cond || '', qty: i.qty, priceUzs: +i.price_uzs, listUzs: +(i.list_price_uzs || i.price_uzs), costUsd: +(c?.cost_usd || 0), rate: +(c?.rate || s.rate) }; }),
     })),
     expenses: exps.map((e) => ({ id: e.id, ts: ms(e.created_at), userId: e.user_id, cat: e.cat, amountUzs: +e.amount_uzs, note: e.note || '', toUser: e.to_user, pay: e.pay || 'naqd' })),
     payroll: Object.fromEntries((pr.data || []).map((x) => [x.user_id, x])),
@@ -2160,8 +2171,9 @@ document.addEventListener('submit', async (e) => {
       return toast(m.length ? `${m.length} ta tovar topildi — pastdagi ro'yxatdan tanlang` : 'Bunday tovar omborda yo\'q');
     }
     if (id === 'kirimF') {
-      const q = +v('k_qty'), name = v('k_name');
-      await act(() => db.rpc('stock_in', { p_barcode: v('k_bar'), p_name: name, p_line: v('k_line'), p_qty: q, p_cost: v('k_cost') === '' ? null : (kCur === 'uzs' ? Math.round(+v('k_cost') / S.rate * 100) / 100 : +v('k_cost')), p_sell: v('k_sell') === '' || kCur === 'uzs' ? null : +v('k_sell'), p_sell_uzs: v('k_sell') !== '' && kCur === 'uzs' ? +v('k_sell') : null }).then(must0), `${name}: +${q} dona`);
+      const q = +v('k_qty'), name = v('k_name'), kc = v('k_cond') || 'yangi', ex = findByCode(v('k_bar'));
+      if (ex && (ex.cond || 'yangi') !== kc) return toast(`Bu shtrix-kod ${isBU(ex) ? 'B/U' : 'Yangi'} tovarga tegishli. ${kc === 'bu' ? 'B/U' : 'Yangi'} tovar uchun "Yaratish" bilan yangi shtrix-kod bering (yoki "Nusxa — yangi tovar").`);
+      await act(() => db.rpc('stock_in', { p_barcode: v('k_bar'), p_name: name, p_line: v('k_line'), p_qty: q, p_cost: v('k_cost') === '' ? null : (kCur === 'uzs' ? Math.round(+v('k_cost') / S.rate * 100) / 100 : +v('k_cost')), p_sell: v('k_sell') === '' || kCur === 'uzs' ? null : +v('k_sell'), p_sell_uzs: v('k_sell') !== '' && kCur === 'uzs' ? +v('k_sell') : null }).then(must0).then((nid) => (!ex && kc === 'bu' && nid ? db.rpc('product_set_extra', { p_id: nid, p: { cond: 'bu' } }).then(must0) : null)), `${name}${kc === 'bu' ? ' (B/U)' : ''}: +${q} dona`);
       kSuggOff = '';
     }
     if (id === 'qabulF') {
@@ -2330,7 +2342,7 @@ document.addEventListener('submit', async (e) => {
     }
     if (id === 'pxF') {
       const pid = e.target.dataset.p, files = [...(document.getElementById('px_file').files || [])], file = files[0], btn = e.target.querySelector('button.pri');
-      const body = { warranty: { n: Math.max(0, Math.round(+v('px_wn') || 0)), u: v('px_wu') || 'oy' }, min_qty: v('px_min') === '' ? '' : String(Math.max(0, Math.round(+v('px_min')))) };
+      const body = { warranty: { n: Math.max(0, Math.round(+v('px_wn') || 0)), u: v('px_wu') || 'oy' }, min_qty: v('px_min') === '' ? '' : String(Math.max(0, Math.round(+v('px_min')))), cond: v('px_cond') || 'yangi' };
       if (btn) { btn.disabled = true; btn.textContent = file ? 'Rasm yuklanmoqda…' : 'Saqlanmoqda…'; }
       try {
         if (files.length) { const cur = [...(S.products.find((x) => x.id === pid)?.photos || [])]; for (const f of files.slice(0, Math.max(0, 10 - cur.length))) cur.push(await uploadPhoto(f, pid)); body.photos = cur; }
@@ -2343,7 +2355,8 @@ document.addEventListener('submit', async (e) => {
       const body = { id: pid, name: v('pe_name').trim(), barcode: v('pe_bar').trim(), line: v('pe_line'), qty: Math.max(0, Math.round(+v('pe_qty') || 0)),
         cost_usd: cost === '' ? null : (cc === 'uzs' ? Math.round(+cost / S.rate * 100) / 100 : +cost) };
       if (sell !== '') { if (sc === 'uzs') body.sell_uzs = Math.round(+sell); else { body.sell_usd = +sell; body.sell_uzs = null; } }
-      await act(() => db.rpc('owner_product_save', { p: body }).then(must0), 'Tovar saqlandi');
+      const pc = v('pe_cond'), oldC = pid ? (S.products.find((x) => x.id === pid)?.cond || 'yangi') : 'yangi';
+      await act(() => db.rpc('owner_product_save', { p: body }).then(must0).then((nid) => (pc !== oldC && (nid || pid) ? db.rpc('product_set_extra', { p_id: nid || pid, p: { cond: pc } }).then(must0) : null)), 'Tovar saqlandi');
       closeModal();
     }
     if (id === 'seditF') {
@@ -2422,6 +2435,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'od_phone') { const c = S.clients.find((c) => c.phone === t.value.replace(/\s/g, '')); if (c) document.getElementById('od_name').value = c.name; }
   if (t.id === 'r_phone') { const c = S.clients.find((c) => c.phone === t.value.replace(/\s/g, '')); if (c) document.getElementById('r_name').value = c.name; }
   if (t.id === 'k_sell') kConv();
+  if (t.id === 'k_cond') kSuggBox();
   if (t.id === 'k_name') { if (kSuggOff && kSuggOff !== t.value.trim()) kSuggOff = ''; clearTimeout(kSuggBox._t); kSuggBox._t = setTimeout(kSuggBox, 150); }
   if (t.id === 'd_bar') {
     const p = findByCode(t.value), h = document.getElementById('d_hint');
@@ -2430,7 +2444,7 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'k_bar') {
     const p = findByCode(t.value);
-    if (p) { k_name.value = p.name; k_line.value = p.line || 'kompyuter'; if (owner()) { if (p.sellUzs && kCur !== 'uzs') setKCur('uzs'); k_cost.value = kCur === 'uzs' ? Math.round(p.costUsd * S.rate / 1000) * 1000 : p.costUsd; k_sell.value = kCur === 'uzs' ? priceUzs(p) : p.sellUsd; kConv(); } k_hint.textContent = p.qty > 0 ? `Mavjud tovar: omborda ${p.qty} dona` : 'Tugagan tovar (0 dona) — kirimdan keyin yana omborda ko\'rinadi'; kSuggOff = p.name.trim(); kSuggBox(); }
+    if (p) { k_name.value = p.name; k_line.value = p.line || 'kompyuter'; const kc = document.getElementById('k_cond'); if (kc) kc.value = p.cond || 'yangi'; if (owner()) { if (p.sellUzs && kCur !== 'uzs') setKCur('uzs'); k_cost.value = kCur === 'uzs' ? Math.round(p.costUsd * S.rate / 1000) * 1000 : p.costUsd; k_sell.value = kCur === 'uzs' ? priceUzs(p) : p.sellUsd; kConv(); } k_hint.textContent = p.qty > 0 ? `Mavjud tovar: omborda ${p.qty} dona` : 'Tugagan tovar (0 dona) — kirimdan keyin yana omborda ko\'rinadi'; kSuggOff = p.name.trim(); kSuggBox(); }
   }
 });
 
@@ -2581,7 +2595,7 @@ document.addEventListener('click', async (e) => {
     if (b.dataset.stk) {
       const k = b.dataset.stk;
       if (k[0] === 'r') { const r = S.repairs.find((x) => x.talon == k.slice(1)); stickerModal({ line: 'servis', ref: '№' + tn(r.talon), war: warLoad('servis', 'servis'), from: r.doneTs || Date.now() }); }
-      else { const p = S.products.find((x) => x.id === k.slice(1)); stickerModal({ line: p.line, war: warLoad(p.id, p.line), pid: p.id, name: p.name }); }
+      else { const p = S.products.find((x) => x.id === k.slice(1)); stickerModal({ line: p.line, war: warLoad(p.id, p.line), pid: p.id, name: (isBU(p) ? 'B/U · ' : '') + p.name }); }
     }
     if (b.dataset.rold || b.dataset.rold2) {
       const r = S.repairs.find((x) => x.talon === +(b.dataset.rold || b.dataset.rold2));
@@ -2619,6 +2633,7 @@ document.addEventListener('click', async (e) => {
     if (b.dataset.kad) { const d = ymdUz(new Date((kaDay || today()) + 'T12:00:00').getTime() + (+b.dataset.kad) * 864e5); if (d <= today()) { await loadDay(d); kaDay = d; kaOpen = null; keepScroll(render); } }
     if (b.dataset.kaopen) { kaOpen = kaOpen === b.dataset.kaopen ? null : b.dataset.kaopen; keepScroll(render); }
     if (b.dataset.olow) { oLow = !oLow; keepScroll(render); }
+    if (b.dataset.ocond !== undefined) { oCond = b.dataset.ocond; keepScroll(render); }
     if (b.dataset.oline !== undefined) { oLine = b.dataset.oline; keepScroll(render); }
     if (b.dataset.anp) { anPeriod = b.dataset.anp; keepScroll(render); }
     if (b.dataset.chpost) { const id = b.dataset.chpost; await act(() => db.rpc('channel_post_now', { p_product: id }).then(must0), 'Navbatga qo\'yildi — 5 daqiqa ichida kanalga joylanadi'); pExtraModal(id); }
