@@ -732,6 +732,7 @@ async function channelPosts(db: Db, s: any) {
 
 /** Rahbar(lar)ning Telegram ID lari: Sozlamalar → "Botda boshqaruvchilar" + Telegram bog'langan rahbar profili */
 async function ownerChats(db: Db, s: any) {
+  if (/^\d+$/.test(String(s.tg?.adApprover || ''))) return [String(s.tg.adApprover)]; // Sozlamalar → Reklama tasdiqlovchi
   const { data } = await db.from('profiles').select('tg_id').eq('role', 'owner').eq('active', true).not('tg_id', 'is', null);
   return [...new Set([...(s.tg?.admins || []), ...(data || []).map((x: any) => x.tg_id)].map(String).filter((x) => /^-?\d+$/.test(x)))];
 }

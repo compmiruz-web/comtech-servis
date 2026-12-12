@@ -1081,6 +1081,7 @@ function vSozlamalar(){
       <label>Zaxira vaqti<input id="tg_bt" type="time" value="${esc(S.tg.backupTime)}"></label>
       <label>Bot nomi (@...)<input id="tg_bot" value="${esc(S.tg.bot?'@'+botName():'')}" placeholder="@compmir_bot"></label>
       <label class="full">Botda boshqaruvchilar — Telegram ID (vergul bilan)<input id="tg_admins" value="${esc((S.tg.admins||[]).join(', '))}" class="num" placeholder="726304835"></label>
+      <label class="full">Reklama tasdiqlovchi — Telegram ID (faqat shu odamga ✅/❌ bilan boradi)<input id="tg_adok" value="${esc(S.tg.adApprover||'')}" class="num" placeholder="726304835"></label>
       <p class="full small muted" style="margin:0">Shu ID egalari botga talon raqami yoki telefonning oxirgi raqamlarini yozib, holat va narxni o'zgartira oladi. O'z ID'ingizni bilish: botga /id yozing.</p>
       <label class="full row" style="text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg)"><input type="checkbox" id="tg_profit" ${S.tg.profit?'checked':''} style="width:auto"> Guruhga sof foydani ham yuborish</label>
       <div class="full row"><button class="pri">Saqlash</button><button type="button" id="repPrev">Hisobot namunasini ko'rish</button></div>
@@ -2466,7 +2467,7 @@ document.addEventListener('submit', async (e) => {
         ckTop: v('pr_ckTop'), ckBottom: v('pr_ckBottom'), tkBottom: v('pr_tkBottom'), tkBot: document.getElementById('pr_tkBot').checked, label: v('pr_l') || 'XP-365B', labelW: lw, labelH: lh, stkW: sw, stkH: sh } }), 'Printer sozlamalari saqlandi');
     }
     if (id === 'tgF') {
-      await act(() => settingsUpd({ tg: { ...S.tg, bot: v('tg_bot').replace(/^@/, '').replace(/^https?:\/\/t\.me\//, '').trim(), admins: v('tg_admins').split(/[\s,;]+/).map((x) => x.trim()).filter((x) => /^\d+$/.test(x)), group: v('tg_group'), channel: v('tg_ch'), reportTime: v('tg_rt') || '21:00', backupTime: v('tg_bt') || '00:00', profit: document.getElementById('tg_profit').checked } }), 'Telegram sozlamalari saqlandi');
+      await act(() => settingsUpd({ tg: { ...S.tg, bot: v('tg_bot').replace(/^@/, '').replace(/^https?:\/\/t\.me\//, '').trim(), admins: v('tg_admins').split(/[\s,;]+/).map((x) => x.trim()).filter((x) => /^\d+$/.test(x)), group: v('tg_group'), channel: v('tg_ch'), reportTime: v('tg_rt') || '21:00', backupTime: v('tg_bt') || '00:00', profit: document.getElementById('tg_profit').checked, adApprover: (v('tg_adok').match(/\d+/) || [''])[0] } }), 'Telegram sozlamalari saqlandi');
     }
     if (id === 'rateF') {
       const nr = +v('rf_rate'); if (!(nr > 0)) return toast("Kursni to'g'ri kiriting");

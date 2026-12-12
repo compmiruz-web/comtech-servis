@@ -431,7 +431,8 @@ Deno.serve(async (req) => {
     const ans = (text: string, alert = false) => tg('answerCallbackQuery', { callback_query_id: cq.id, text, show_alert: alert }).catch(() => {});
     try {
       const s = await settings(db), w = await staffOf(db, s, cq.from?.id);
-      if (!w?.owner) { await ans("Buni faqat rahbar tasdiqlaydi", true); return json({ ok: true }); }
+      const appr = String(s.tg?.adApprover || '');
+      if (appr ? String(cq.from?.id) !== appr : !w?.owner) { await ans("Buni faqat rahbar tasdiqlaydi", true); return json({ ok: true }); }
       const { data: d } = await db.from('ad_drafts').select('*, products(id, name, photos, videos)').eq('id', id).maybeSingle();
       if (!d) { await ans('Topilmadi'); return json({ ok: true }); }
       if (d.status !== 'yuborildi') { await ans(d.status === 'tasdiqlandi' ? 'Allaqachon tasdiqlangan ✅' : d.status === 'rad' ? 'Allaqachon rad etilgan' : `Holati: ${d.status}`); return json({ ok: true }); }
@@ -450,11 +451,14 @@ Deno.serve(async (req) => {
         }
         note = `✅ Tasdiqlandi (${who}) — dasturga joylandi`;
       } else {
-        const m = /\/object\/public\/products\/(.+)$/.exec(String(d.file_url || ''));
-        if (m) await db.storage.from('products').remove([decodeURIComponent(m[1])]).catch(() => {});
-        note = `❌ Rad etildi (${who})`;
+        note = `❌ Rad etildi (${who}) — qayta ishlanadi`;
       }
-      await db.from('ad_drafts').update({ status: act === 'ok' ? 'tasdiqlandi' : 'rad', decided_at: new Date().toISOString(), decided_by: who }).eq('id', id);
+      await db.from('ad_drafts').update({ status: act === 'ok' ? 'tasdiqlandi' : 'qayta', decided_at: new Date().toISOString(), decided_by: who }).eq('id', id);
+      if (act !== 'ok') {
+        await tg('sendMessage', { chat_id: cq.message?.chat?.id, reply_to_message_id: cq.message?.message_id,
+          text: `✏️ Reklama #${id}: nimani o'zgartirish kerak? Shu xabarga javob qilib yozing (masalan: "rasm kattaroq, narx qizil, ovoz boshqa").\nYozmasangiz ham bo'ladi — baribir qayta tayyorlanadi.`,
+          reply_markup: { force_reply: true, input_field_placeholder: "Nimani o'zgartirish kerak?" } }).catch(() => {});
+      }
       const base = String(cq.message?.caption || '').split('\n\n✅ Tasdiqlasangiz')[0];
       for (const x of (Array.isArray(d.sent) ? d.sent : [])) {
         await tg('editMessageCaption', { chat_id: x.chat, message_id: x.msg, caption: `${base}\n\n${note}`.slice(0, 1024), reply_markup: { inline_keyboard: [] } }).catch(() => {});
@@ -663,6 +667,17 @@ Deno.serve(async (req) => {
     }
     if (text.startsWith('/id')) {
       await tg('sendMessage', { chat_id: chat, text: `Bu chat ID: ${chat}\nUni dasturdagi Sozlamalar → Telegram bo'limiga yozing.` });
+    } else if (m.reply_to_message?.from?.is_bot && /Reklama #\d+: nimani o'zgartirish kerak\?/.test(m.reply_to_message.text || '')) {
+      // Rad etilgan reklamaga izoh — qayta tayyorlashda hisobga olinadi
+      const id = Number(/Reklama #(\d+)/.exec(m.reply_to_message.text)![1]), s = await settings(db), w = await staffOf(db, s, m.from?.id);
+      const appr = String(s.tg?.adApprover || '');
+      if (appr ? String(m.from?.id) !== appr : !w?.owner) await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: "Buni faqat rahbar yozadi" });
+      else {
+        const { data: d } = await db.from('ad_drafts').select('feedback').eq('id', id).maybeSingle();
+        const fb = [d?.feedback, text].filter(Boolean).join('\n').slice(0, 2000);
+        await db.from('ad_drafts').update({ feedback: fb }).eq('id', id);
+        await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: `✅ Qabul qilindi. Reklama #${id} shu izoh bilan qayta tayyorlanadi va yana tasdiqlashga yuboriladi.` });
+      }
     } else if (/^\/(kelish|ketish|davomat)(@\w+)?$/i.test(text)) {
       // Xodim o'zi: /kelish, /ketish (guruhda yoki botda), /davomat — oy jami
       const s = await settings(db), { day } = tashkentNow(), cmd = text.slice(1).split('@')[0].toLowerCase();
