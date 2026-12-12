@@ -2,6 +2,7 @@
 
 Ikkala ilova ham https://compmiruz-web.github.io/comtech-servis/ saytini o'z oynasida ochadi.
 Sayt yangilansa, ilovalar ham avtomatik yangilanadi — qayta o'rnatish shart emas.
+Internetsiz ham ochiladi (sayt fayllari va ma'lumotlar qurilmada saqlanadi) — buning uchun ilova kamida bir marta internet bilan ochilgan bo'lishi kerak.
 
 - `windows/` — Electron: `COMPMIR-Setup.exe` (o'rnatiladi) va `COMPMIR-Portable.exe` (o'rnatmasdan ishlaydi)
 - `android/` — oddiy WebView ilova: `COMPMIR.apk` (kamera/shtrix-kod, rasm yuklash, fayl saqlash, chop etish)
