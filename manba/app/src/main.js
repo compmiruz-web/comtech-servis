@@ -53,6 +53,8 @@ const SKINS=[['aurora','Aurora (yangi)',['#7c5cff','#12b5a0','#141236']],['yashi
 const CATS={qism:'Ehtiyot qism',transport:'Transport',ovqat:'Ovqat',kommunal:'Kommunal / internet',ijara:'Ijara',oylik:'Oylik / avans',boshqa:'Boshqa'};
 const canExp=()=>S.mods.expenses&&(owner()||me().canExpense);
 const canReturn=()=>S.mods.returns!==false&&(owner()||me().canReturn);
+const canCancel=()=>owner()||!!me().canCancel;
+const cxBtn=(kind,id,label,txt='↩ Bekor')=>canCancel()?`<button class="sm ghost" data-cx="${kind}" data-cid="${id}" data-cl="${esc(label)}" title="Bekor qilish (tarixda qoladi)" style="color:var(--bad,#e5484d)">${txt}</button>`:'';
 const canCredit=()=>S.mods.credit!==false&&(owner()||me().canCredit);
 const canDisc=()=>owner()||(S.mods.discount!==false&&me().canDiscount);
 const discRule=line=>{const r=S.discount?.[line]; return r==null?{type:'pct',v:0}:typeof r==='number'?{type:'pct',v:r}:{type:r.type||'pct',v:+r.v||0};};
@@ -367,9 +369,27 @@ function salesHistory(){
     <input id="histDay" type="date" value="${d}" max="${today()}" style="width:auto"></div>
     <div class="row small" style="margin-bottom:10px;gap:14px"><span>Sotuv: <b class="num">${fmt(rev)}</b></span>${back?`<span>Vazvrat: <b class="num" style="color:var(--bad)">−${fmt(back)}</b></span><span>Sof: <b class="num">${fmt(rev-back)}</b></span>`:''}</div>
     ${salesTable(list)}
-    ${rets.length?`<h2 style="margin:18px 0 10px">Vazvratlar</h2><div class="tbl"><table><thead><tr><th>Tovar</th><th class="r">Soni</th><th class="r">Qaytarilgan pul</th><th>Sabab</th><th>Kim</th></tr></thead><tbody>
-      ${rets.map(r=>`<tr data-ts="${r.ts||0}"><td>${esc(r.name)}<div class="small muted">sotuv №${r.saleNo||''} · <span class="num">${dts(r.ts)}</span></div></td><td class="r num">${r.qty}</td><td class="r num">−${fmt(r.refund)}</td><td>${esc(r.reason)}</td><td>${esc(uName(r.userId))}</td></tr>`).join('')}
-      </tbody></table></div>`:''}</section>`;
+    ${rets.length?`<h2 style="margin:18px 0 10px">Vazvratlar</h2><div class="tbl"><table><thead><tr><th>Tovar</th><th class="r">Soni</th><th class="r">Qaytarilgan pul</th><th>Sabab</th><th>Kim</th>${canCancel()?'<th></th>':''}</tr></thead><tbody>
+      ${rets.map(r=>`<tr data-ts="${r.ts||0}"><td>${esc(r.name)}<div class="small muted">sotuv №${r.saleNo||''} · <span class="num">${dts(r.ts)}</span></div></td><td class="r num">${r.qty}</td><td class="r num">−${fmt(r.refund)}</td><td>${esc(r.reason)}</td><td>${esc(uName(r.userId))}</td>${canCancel()?`<td>${cxBtn('vazvrat',r.id,'Vazvrat: '+r.name+' ×'+r.qty)}</td>`:''}</tr>`).join('')}
+      </tbody></table></div>`:''}${cancelLogPanel()}</section>`;
+}
+function cancelLogPanel(){
+  if(!canCancel()||!(S.clog||[]).length) return '';
+  const KN={sotuv:'Sotuv',vazvrat:'Vazvrat',kirim:'Ombor kirimi',rasxod:'Rasxod',nasiya_tolov:"Nasiya to'lovi",nasiya:'Nasiya',qarz:'Qarz',tovar:'Tovar',kpi:'KPI'};
+  return `<h2 style="margin:18px 0 10px">↩ Bekor qilinganlar tarixi</h2><div class="tbl"><table><thead><tr><th>Vaqt</th><th>Nima</th><th>Tafsilot</th><th class="r">Summa</th><th>Sabab</th><th>Kim</th></tr></thead><tbody>
+  ${S.clog.slice(0,200).map(c=>`<tr data-ts="${c.ts||0}"><td class="num small">${dts(c.ts)}</td><td>${KN[c.kind]||esc(c.kind)}${c.ref?`<div class="small muted">${esc(c.ref)}</div>`:''}</td><td class="small">${esc(c.summary)}</td><td class="r num">${c.amount==null?'':fmt(c.amount)}</td><td class="small">${esc(c.reason)}</td><td class="small">${esc(uName(c.userId))}</td></tr>`).join('')}
+  </tbody></table></div><p class="small muted" style="margin:6px 0 0">Bekor qilingan yozuvning to'liq nusxasi bazada saqlanadi. Kassa, hisobot, ombor, KPI va nasiya avtomatik to'g'rilangan.</p>`;
+}
+const CX_RPC={sotuv:['sale_cancel','p_sale'],vazvrat:['return_cancel','p_id'],kirim:['move_cancel','p_id'],rasxod:['expense_cancel','p_id'],tolov:['cpay_cancel','p_id']};
+const CX_TXT={sotuv:"Sotuv \"sotilmadi\" bo'ladi: qaytarilmagan tovarlar omborga qaytadi, kassa, hisobot va KPIdan chiqadi, nasiya bo'lsa mijoz qarzi o'chadi.",
+  vazvrat:"Vazvrat bekor bo'ladi: tovar ombordan yana chiqadi, sotuv summasi kassaga qaytadi, nasiya bo'lsa mijoz qarzi tiklanadi.",
+  kirim:"Ombor kirimi bekor bo'ladi: tovar soni shu qadar kamayadi.",
+  rasxod:"Rasxod (yoki berilgan oylik) bekor bo'ladi va kassaga qaytadi.",
+  tolov:"Mijozning nasiya to'lovi bekor bo'ladi: qarzi shu summaga ortadi."};
+function cancelModal(kind,id,label){
+  modal(`<h3>↩ Bekor qilish</h3><p style="margin:0 0 6px"><b>${esc(label||'')}</b></p><p class="small muted" style="margin:0 0 10px">${CX_TXT[kind]||''} Yozuv o'chib ketmaydi — kim, qachon, nima sababdan bekor qilgani "Bekor qilinganlar tarixi"da qoladi.</p>
+  <label>Sababi<input id="cx_reason" placeholder="xato kiritildi, mijoz voz kechdi…"></label>
+  <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" data-close>Yo'q</button><button class="pri" data-cxyes="${kind}" data-cid="${esc(String(id))}" style="background:var(--bad,#e5484d)">Ha, bekor qilish</button></div>`);
 }
 function returnModal(saleId){
   const s=[...S.sales,...Object.values(extraSales).flat()].find(x=>x.id===saleId); if(!s) return;
@@ -391,7 +411,7 @@ function salesTable(list){
     return `<tr data-ts="${s.ts||0}"><td class="num">${s.no?'№'+s.no:''}<div class="small muted num">${late?`${dS(s.ts)} · kiritildi ${dts(s.enteredTs)}`:tS(s.ts)}</div></td>
   <td>${s.talon?`<div class="small muted">🧩 Talon №${tn(s.talon)} uchun</div>`:''}${s.items.map(i=>{const b=returnedQty(i.id);return esc(i.name)+' ×'+i.qty+(b?` <span class="chip bad" style="font-size:11px;padding:1px 7px">${b} qaytgan</span>`:'');}).join('<br>')}</td><td>${esc(uName(s.userId))}</td><td>${esc(s.pay)}</td><td class="r num">${fmt(s.totalUzs)}</td>
   ${owner()?`<td class="r num">${fmt(saleProfit(s))}</td>`:''}
-  <td><div class="row" style="flex-wrap:nowrap"><button class="sm" data-receipt="${s.id}">Chek</button>${canReturn()?`<button class="sm" data-return="${s.id}">Vazvrat</button>`:''}${owner()?`<button class="sm" data-sedit="${s.id}" title="Narx, soni, to'lov turi, vaqtini o'zgartirish">✎</button>${S.mods.salary?`<button class="sm" data-kpisale="${s.id}" title="Shu sotuv uchun sotuvchiga qo'lda KPI">${(S.kbon||[]).some(k=>k.saleId===s.id)?'✅ KPI':'+ KPI'}</button>`:''}`:''}</div></td></tr>`}).join('')}</tbody></table></div>`;
+  <td><div class="row" style="flex-wrap:nowrap"><button class="sm" data-receipt="${s.id}">Chek</button>${canReturn()?`<button class="sm" data-return="${s.id}">Vazvrat</button>`:''}${cxBtn('sotuv',s.id,'Sotuv №'+(s.no||'')+' · '+fmt(s.totalUzs)+" so'm")}${owner()?`<button class="sm" data-sedit="${s.id}" title="Narx, soni, to'lov turi, vaqtini o'zgartirish">✎</button>${S.mods.salary?`<button class="sm" data-kpisale="${s.id}" title="Shu sotuv uchun sotuvchiga qo'lda KPI">${(S.kbon||[]).some(k=>k.saleId===s.id)?'✅ KPI':'+ KPI'}</button>`:''}`:''}</div></td></tr>`}).join('')}</tbody></table></div>`;
 }
 const saleCost=s=>s.items.reduce((a,i)=>a+i.costUsd*i.rate*i.qty,0);
 const saleProfit=s=>s.totalUzs-saleCost(s);
@@ -536,7 +556,7 @@ function vOmbor(){
     <td class="r num">${fmt(priceUzs(p))}<div class="small muted">${usd(usdP(p))}</div></td><td><div class="row" style="flex-wrap:nowrap">${owner()?`<button class="sm" data-pedit="${p.id}" title="Barcha parametrlarni o'zgartirish">✎</button>`:''}${canStock()?`<button class="sm" data-pextra="${p.id}" title="Rasmlar, Telegram/Instagram post, kafolat, kam qoldiq chegarasi">🖼 Rasm</button>`:''}<button class="sm" data-label="${p.id}">Etiketka</button><button class="sm" data-stk="p${p.id}">Yopishtirgich</button></div></td></tr>`).join('')}
     </tbody></table></div></section>`;}).join('')||`<section class="panel"><p class="muted" style="margin:0">${q||oLow?'Hech narsa topilmadi':'Bu bo\'limda tovar yo\'q'}</p></section>`}
   ${owner()?'':`<section class="panel"><div class="lock" style="margin:0">${canStock()?'Kelish narxlari faqat rahbarga ko\'rinadi.':'Kelish narxi va kirim faqat rahbar rejimida ko\'rinadi.'}</div></section>`}
-  ${owner()?movesPanel():''}`;
+  ${canCancel()?movesPanel():''}`;
 }
 const MV_N={kirim:'Kirim',sotuv:'Sotuv (chiqim)',tuzatish:'Tuzatish'};
 let mvFilter='hammasi';
@@ -548,7 +568,7 @@ function movesPanel(){
   <div class="tbl"><table><thead><tr><th>Vaqt</th><th>Tovar</th><th>Turi</th><th class="r">Soni</th><th>Kim</th><th></th></tr></thead><tbody>
   ${list.slice(0,200).map(m=>`<tr data-ts="${m.ts||0}"><td class="num small">${dts(m.ts)}</td><td>${esc(pn(m.productId))}${m.ref?`<div class="small muted">${esc(m.ref)}</div>`:''}</td><td>${MV_N[m.reason]||esc(m.reason)}</td>
     <td class="r num"><b style="color:${m.delta>0?'var(--ok,#2bb673)':'var(--bad,#e5484d)'}">${m.delta>0?'+':''}${m.delta}</b></td><td class="small">${esc(uName(m.userId))}</td>
-    <td>${m.reason==='sotuv'?'':`<button class="sm" data-mvedit="${m.id}" title="Sonini o'zgartirish">✎</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">Hali harakat yo\'q</td></tr>'}
+    <td><div class="row" style="flex-wrap:nowrap">${m.reason==='sotuv'||m.reason==='vazvrat'||!owner()?'':`<button class="sm" data-mvedit="${m.id}" title="Sonini o'zgartirish">✎</button>`}${m.reason==='sotuv'||m.reason==='vazvrat'?'':cxBtn('kirim',m.id,pn(m.productId)+' · '+(m.delta>0?'+':'')+m.delta+' dona','↩')}</div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">Hali harakat yo\'q</td></tr>'}
   </tbody></table></div><p class="small muted" style="margin:6px 0 0">Kirim yoki tuzatish sonini o'zgartirsangiz, ombordagi qoldiq farq qadar o'zgaradi. Sotuvni "Sotuv" bo'limidagi ✎ tugmasi bilan tahrirlang.</p></section>`;
 }
 function productEditModal(id){
@@ -986,7 +1006,7 @@ function vXodimlar(){
   </tbody></table></div></section>
   ${vDavomat()}
   <section class="panel"><h2>Ruxsatlar</h2>
-  <div class="tbl"><table><thead><tr><th>Xodim</th><th>Rasxod kiritish</th><th>Oyligini ko'rish</th><th>Qarz kiritish</th><th>Vazvrat</th><th>Nasiya</th><th>Omborga kirim</th><th>Narx tushirish</th></tr></thead><tbody>
+  <div class="tbl"><table><thead><tr><th>Xodim</th><th>Rasxod kiritish</th><th>Oyligini ko'rish</th><th>Qarz kiritish</th><th>Vazvrat</th><th>Nasiya</th><th>Omborga kirim</th><th>Narx tushirish</th><th>Bekor qilish</th></tr></thead><tbody>
   ${S.users.filter(u=>u.role!=='owner'&&u.active).map(u=>`<tr><td>${esc(u.name)}</td>
     <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="canExpense" data-u="${u.id}" ${u.canExpense?'checked':''} ${S.mods.expenses?'':'disabled'} style="width:auto"> ${u.canExpense?'Yoqilgan':"O'chiq"}</label></td>
     <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="seeSalary" data-u="${u.id}" ${u.seeSalary?'checked':''} ${S.mods.salary?'':'disabled'} style="width:auto"> ${u.seeSalary?'Yoqilgan':"O'chiq"}</label></td>
@@ -994,7 +1014,8 @@ function vXodimlar(){
     <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="canReturn" data-u="${u.id}" ${u.canReturn?'checked':''} ${S.mods.returns!==false?'':'disabled'} style="width:auto"> ${u.canReturn?'Yoqilgan':"O'chiq"}</label></td>
     <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="canCredit" data-u="${u.id}" ${u.canCredit?'checked':''} ${S.mods.credit!==false?'':'disabled'} style="width:auto"> ${u.canCredit?'Yoqilgan':"O'chiq"}</label></td>
     <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="canStock" data-u="${u.id}" ${u.canStock?'checked':''} ${S.mods.stockin!==false?'':'disabled'} style="width:auto"> ${u.canStock?'Yoqilgan':"O'chiq"}</label></td>
-    <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="canDiscount" data-u="${u.id}" ${u.canDiscount?'checked':''} ${S.mods.discount!==false?'':'disabled'} style="width:auto"> ${u.canDiscount?`Yoqilgan`:"O'chiq"}</label></td></tr>`).join('')}
+    <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)"><input type="checkbox" data-perm="canDiscount" data-u="${u.id}" ${u.canDiscount?'checked':''} ${S.mods.discount!==false?'':'disabled'} style="width:auto"> ${u.canDiscount?`Yoqilgan`:"O'chiq"}</label></td>
+    <td><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)" title="Sotuv, vazvrat, kirim, rasxod, nasiya to'lovini bekor qilish"><input type="checkbox" data-perm="canCancel" data-u="${u.id}" ${u.canCancel?'checked':''} style="width:auto"> ${u.canCancel?'Yoqilgan':"O'chiq"}</label></td></tr>`).join('')}
   </tbody></table></div>
   ${!S.mods.expenses||!S.mods.salary?'<p class="small muted">O\'chirilgan modullar Sozlamalarda yoqiladi.</p>':''}</section>
   ${S.mods.salary?`${vOylikQoldiq()}
@@ -1118,7 +1139,7 @@ function cpayModal(id){
   const d=S.cdebts.find(x=>x.id===id), l=d.amount-d.paid, hist=S.cpays.filter(p=>p.debtId===id);
   modal(`<h3>${esc(d.name)}: to'lov qabul qilish</h3>
   <p class="muted" style="margin:0">Qoldiq qarz: <b>${fmt(l)} so'm</b>${d.due?' · muddat '+dmy(d.due):''}</p>
-  ${hist.length?`<div class="small">${hist.map(p=>`<div style="display:flex;justify-content:space-between"><span class="muted">${dts(p.ts)} · ${PAYN[p.pay]||p.pay}${p.note?' · '+esc(p.note):''}</span><span class="num">${fmt(p.amount)}</span></div>`).join('')}</div>`:''}
+  ${hist.length?`<div class="small">${hist.map(p=>`<div style="display:flex;justify-content:space-between"><span class="muted">${dts(p.ts)} · ${PAYN[p.pay]||p.pay}${p.note?' · '+esc(p.note):''}</span><span class="num">${fmt(p.amount)} ${cxBtn('tolov',p.id,d.name+' · '+fmt(p.amount)+" so'm",'↩')}</span></div>`).join('')}</div>`:''}
   <form id="cpayF" data-d="${d.id}" style="display:grid;gap:10px">
     <label>Summa (so'm)<input id="cp_sum" type="number" min="1" step="any" max="${l}" value="${l}" required class="num" style="font-size:20px"></label>
     <label>To'lov turi<select id="cp_pay"><option value="naqd">Naqd</option><option value="karta">Karta</option><option value="otkazma">O'tkazma</option></select></label>
@@ -1324,9 +1345,9 @@ function vRasxod(){
     <div class="stats"><div class="stat"><div class="k">Bugun</div><div class="v">${fmt(sum(tday))}</div></div>
     <div class="stat"><div class="k">Shu oy jami</div><div class="v">${fmt(sum(list))}</div></div>
     ${byCat.slice(0,2).map(([k,v])=>`<div class="stat"><div class="k">${CATS[k]}</div><div class="v">${fmt(v)}</div></div>`).join('')}</div>
-    <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th>${owner()?'<th>Kiritgan</th>':''}<th class="r">Summa</th>${owner()?'<th></th>':''}</tr></thead><tbody>
+    <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th>${owner()?'<th>Kiritgan</th>':''}<th class="r">Summa</th>${canCancel()?'<th></th>':''}</tr></thead><tbody>
     ${list.slice().reverse().map(e=>`<tr data-ts="${e.ts||0}"><td class="num small">${dts(e.ts)}</td><td>${CATS[e.cat]}${e.toUser?`<div class="small muted">→ ${esc(uName(e.toUser))}</div>`:''}</td><td>${esc(e.note)}</td>
-    ${owner()?`<td>${esc(uName(e.userId))}</td>`:''}<td class="r num">${fmt(e.amountUzs)}</td>${owner()?`<td><div class="row" style="flex-wrap:nowrap"><button class="sm" data-expedit="${e.id}" title="O'zgartirish">✎</button><button class="sm ghost" data-delexp="${e.id}" aria-label="O'chirish">✕</button></div></td>`:''}</tr>`).join('')||`<tr><td colspan="6" class="muted">Bu oyda rasxod yo'q</td></tr>`}
+    ${owner()?`<td>${esc(uName(e.userId))}</td>`:''}<td class="r num">${fmt(e.amountUzs)}</td>${canCancel()?`<td><div class="row" style="flex-wrap:nowrap">${owner()?`<button class="sm" data-expedit="${e.id}" title="O'zgartirish">✎</button>`:''}${cxBtn('rasxod',e.id,(CATS[e.cat]||e.cat)+' · '+fmt(e.amountUzs)+" so'm",'✕')}</div></td>`:''}</tr>`).join('')||`<tr><td colspan="6" class="muted">Bu oyda rasxod yo'q</td></tr>`}
     </tbody></table></div></section>`;
 }
 function salaryCard(u){
@@ -1955,11 +1976,12 @@ async function refresh() {
   const dpays = debtIds.length ? await must(db.from('debt_payments').select('*').in('debt_id', debtIds).order('created_at')) : [];
   const isOwn = profs.some((p) => p.id === uid && p.role === 'owner');
   const soft = (pr) => Promise.resolve(pr).then((r) => (r.error ? [] : r.data || []), () => []);
-  const [salPays, notifs, monthR, moves, vendDevs, vendInc, chPosts, spays, kbon, rworks, attRows, dasks] = await Promise.all([
+  const canCx = profs.some((p) => p.id === uid && (p.role === 'owner' || p.can_cancel));
+  const [salPays, notifs, monthR, moves, vendDevs, vendInc, chPosts, spays, kbon, rworks, attRows, dasks, clog] = await Promise.all([
     soft(db.from('expenses').select('*').eq('cat', 'oylik').order('created_at', { ascending: false }).limit(1000)),
     isOwn ? soft(db.from('notifications').select('*').order('created_at', { ascending: false }).limit(150)) : Promise.resolve([]),
     isOwn ? Promise.resolve(db.rpc('month_summary', { p_month: today().slice(0, 7) })).catch(() => ({ data: null })) : Promise.resolve({ data: null }),
-    isOwn ? soft(db.from('stock_moves').select('*').order('created_at', { ascending: false }).limit(300)) : Promise.resolve([]),
+    canCx ? soft(db.from('stock_moves').select('*').order('created_at', { ascending: false }).limit(300)) : Promise.resolve([]),
     isOwn ? soft(db.from('vend_devices').select('*').order('created_at')) : Promise.resolve([]),
     isOwn ? soft(db.from('vend_income').select('id,created_at,device_id,amount_uzs').gte('created_at', since).order('created_at').limit(20000)) : Promise.resolve([]),
     soft(db.from('channel_posts').select('id,created_at,product_id,posted_at,error').order('created_at', { ascending: false }).limit(300)),
@@ -1968,6 +1990,7 @@ async function refresh() {
     soft(db.from('repair_workers').select('*')),
     soft(db.from('attendance').select('*').gte('day', since.slice(0, 10))),
     soft(db.from('daily_asks').select('day,kind,answer').eq('kind', 'abed').gte('day', since.slice(0, 10))),
+    canCx ? soft(db.from('cancel_log').select('id,created_at,kind,ref,summary,amount_uzs,reason,user_id').order('created_at', { ascending: false }).limit(300)) : Promise.resolve([]),
   ]);
   if (S?.notifs && isOwn) {
     const known = new Set(S.notifs.map((n) => n.id + ':' + n.ts));
@@ -1982,7 +2005,7 @@ async function refresh() {
     mods: st.mods, tg: st.tg, printers: st.printers, features: st.features || {},
     users: profs.map((p) => ({
       id: p.id, name: p.name, login: p.login, role: p.role, active: p.active,
-      canExpense: p.can_expense, seeSalary: p.see_salary, canDebt: p.can_debt, canReturn: p.can_return, canCredit: p.can_credit, canStock: p.can_stock, canDiscount: p.can_discount, tgId: p.tg_id || '',
+      canExpense: p.can_expense, seeSalary: p.see_salary, canDebt: p.can_debt, canReturn: p.can_return, canCredit: p.can_credit, canStock: p.can_stock, canDiscount: p.can_discount, canCancel: !!p.can_cancel, tgId: p.tg_id || '',
       oklad: +(payMap[p.id]?.oklad || 0), kpi: +(payMap[p.id]?.kpi || 0), kpiBase: payMap[p.id]?.kpi_base || 'foyda', fixedKpi: payMap[p.id]?.fixed_kpi || {},
     })),
     products: prods.map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, line: p.line, qty: p.qty, sellUsd: +p.sell_usd, sellUzs: p.sell_uzs == null ? null : +p.sell_uzs, lastIn: ms(p.last_in || p.created_at), costUsd: costMap[p.id] ?? 0,
@@ -2013,6 +2036,7 @@ async function refresh() {
     salPays: salPays.map((e) => ({ id: e.id, ts: ms(e.created_at), userId: e.user_id, toUser: e.to_user, amountUzs: +e.amount_uzs, note: e.note || '', pay: e.pay || 'naqd' })),
     notifs: notifs.map((n) => ({ id: n.id, ts: ms(n.created_at), kind: n.kind, level: n.level, title: n.title, body: n.body || '', read: n.read })),
     month: monthR?.data || null,
+    clog: clog.map((c) => ({ id: c.id, ts: ms(c.created_at), kind: c.kind, ref: c.ref || '', summary: c.summary || '', amount: c.amount_uzs == null ? null : +c.amount_uzs, reason: c.reason || '', userId: c.user_id })),
     moves: moves.map((m) => ({ id: m.id, ts: ms(m.created_at), productId: m.product_id, delta: m.delta, reason: m.reason, userId: m.user_id, ref: m.ref || '' })),
     vendDevices: vendDevs.map((d) => ({ id: d.id, name: d.name, active: d.active, lastSeen: ms(d.last_seen) })),
     vend: vendInc.map((v) => ({ id: v.id, ts: ms(v.created_at), deviceId: v.device_id, amount: +v.amount_uzs })),
@@ -2483,7 +2507,7 @@ document.addEventListener('change', async (e) => {
     if (t.id && t.id.startsWith('sk_')) { drawStickers(t.id === 'sk_size'); if (t.id === 'sk_wn' || t.id === 'sk_wu') { const n = document.getElementById('sk_wn').value, u = document.getElementById('sk_wu').value; if (stkCtx.pid) warSave(stkCtx.pid, n, u); else if (stkCtx.line === 'servis') warSave('servis', n, u); } }
     if (['lb_size', 'lb_w', 'lb_h', 'lb_n', 'lb_price', 'lb_wn', 'lb_wu', 'lb_noct'].includes(t.id)) drawLabels(t.id === 'lb_size');
     if (t.dataset.perm) {
-      const col = { canExpense: 'can_expense', seeSalary: 'see_salary', canDebt: 'can_debt', canReturn: 'can_return', canCredit: 'can_credit', canStock: 'can_stock', canDiscount: 'can_discount' }[t.dataset.perm];
+      const col = { canExpense: 'can_expense', seeSalary: 'see_salary', canDebt: 'can_debt', canReturn: 'can_return', canCredit: 'can_credit', canStock: 'can_stock', canDiscount: 'can_discount', canCancel: 'can_cancel' }[t.dataset.perm];
       await act(() => must(db.from('profiles').update({ [col]: t.checked }).eq('id', t.dataset.u)), t.checked ? 'Ruxsat yoqildi' : "Ruxsat o'chirildi");
     }
     if (t.dataset.mod) await act(() => settingsUpd({ mods: { ...S.mods, [t.dataset.mod]: t.checked } }), t.checked ? 'Modul yoqildi' : "Modul o'chirildi");
@@ -2626,7 +2650,14 @@ document.addEventListener('click', async (e) => {
     if (b.dataset.pdel) modal(`<h3>Tovarni o'chirish</h3><p>${esc(S.products.find((p) => p.id === b.dataset.pdel)?.name || '')} butunlay o'chirilsinmi? Sotuvlar tarixida nomi saqlanib qoladi.</p><div class="row" style="justify-content:flex-end"><button type="button" data-close>Yo'q</button><button class="pri" data-pdelyes="${b.dataset.pdel}">Ha, o'chirish</button></div>`);
     if (b.dataset.pdelyes) { await act(() => db.rpc('owner_product_delete', { p_id: b.dataset.pdelyes }).then(must0), "Tovar o'chirildi"); closeModal(); }
     if (b.dataset.sedit) saleEditModal(b.dataset.sedit);
-    if (b.dataset.sdel) modal(`<h3>Sotuvni bekor qilish</h3><p>Sotuv butunlay o'chiriladi, tovarlar omborga qaytadi. Davom etilsinmi?</p><div class="row" style="justify-content:flex-end"><button type="button" data-close>Yo'q</button><button class="pri" data-sdelyes="${b.dataset.sdel}">Ha, bekor qilish</button></div>`);
+    if (b.dataset.sdel) cancelModal('sotuv', b.dataset.sdel, 'Sotuv');
+    if (b.dataset.cx) cancelModal(b.dataset.cx, b.dataset.cid, b.dataset.cl);
+    if (b.dataset.cxyes) {
+      const [fn, arg] = CX_RPC[b.dataset.cxyes], id = b.dataset.cid, reason = (document.getElementById('cx_reason')?.value || '').trim();
+      const ok = await act(() => db.rpc(fn, { [arg]: b.dataset.cxyes === 'kirim' ? +id : id, p_reason: reason || null }).then(must0), 'Bekor qilindi — tarixda saqlandi');
+      if (ok !== false) { for (const k of Object.keys(extraSales)) delete extraSales[k]; for (const k of Object.keys(extraReturns)) delete extraReturns[k]; }
+      closeModal();
+    }
     if (b.dataset.sdelyes) { await act(() => db.rpc('owner_sale_delete', { p_sale: b.dataset.sdelyes }).then(must0), 'Sotuv bekor qilindi'); for (const k of Object.keys(extraSales)) delete extraSales[k]; closeModal(); }
     if (b.dataset.mvedit) {
       const m = S.moves.find((x) => String(x.id) === b.dataset.mvedit);
@@ -2682,7 +2713,6 @@ document.addEventListener('click', async (e) => {
         <div class="row" style="justify-content:flex-end"><button type="button" data-close>Bekor qilish</button><button class="pri" data-deldebtyes="${d.id}">Ha, o'chirish</button></div>`);
     }
     if (b.dataset.deldebtyes) { await act(() => must(db.from('supplier_debts').delete().eq('id', b.dataset.deldebtyes)), "Qarz o'chirildi"); closeModal(); }
-    if (b.dataset.delexp) await act(() => must(db.from('expenses').delete().eq('id', b.dataset.delexp)), "Rasxod o'chirildi");
     if (b.dataset.skin) { S.skin = b.dataset.skin; try { localStorage.setItem('comtech_skin2', S.skin); } catch {} applySkin(); render(); }
     if (b.dataset.view !== undefined) { viewUser = b.dataset.view || null; render(); window.scrollTo(0, 0); }
     if (b.dataset.active) await act(() => adminUsers({ action: 'set_active', user_id: b.dataset.u, active: b.dataset.active === '1' }), b.dataset.active === '1' ? 'Xodim yoqildi' : "Xodim o'chirildi");
