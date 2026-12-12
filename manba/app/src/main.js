@@ -403,20 +403,111 @@ function addToCart(p){
   render(); setTimeout(()=>document.getElementById('scanIn')?.focus(),0);
 }
 
+/* ---------- O'xshash nom qidiruvi (omborga kirimda tavsiya) ---------- */
+// Kirill → lotin, ortiqcha belgilarni olib tashlash, "8gb" → "8 gb", "i5-12450h" → "i5 12450 h"
+const CYR={'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'j','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'x','ц':'s','ч':'ch','ш':'sh','щ':'sh','ъ':'','ы':'i','ь':'','э':'e','ю':'yu','я':'ya','ў':'o','қ':'q','ғ':'g','ҳ':'h'};
+function nmNorm(s){
+  return String(s||'').toLowerCase().replace(/[а-яёўқғҳ]/g,c=>CYR[c]??c).replace(/[ʻʼ'`‘’]/g,'')
+    .replace(/([a-z])(\d)/g,'$1 $2').replace(/(\d)([a-z])/g,'$1 $2').replace(/[^a-z0-9]+/g,' ').trim();
+}
+const nmTok=s=>nmNorm(s).split(' ').filter(Boolean);
+// Damerau-Levenshtein (qo'shni harflar almashinuvi ham 1 xato)
+function editDist(a,b){
+  const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
+  const d=Array.from({length:m+1},(_,i)=>{const r=new Array(n+1).fill(0); r[0]=i; return r;}); for(let j=0;j<=n;j++) d[0][j]=j;
+  for(let i=1;i<=m;i++) for(let j=1;j<=n;j++){
+    const c=a[i-1]===b[j-1]?0:1; d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+c);
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1]) d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);
+  }
+  return d[m][n];
+}
+const isNum=t=>/^\d+$/.test(t);
+// Bitta so'zning boshqa so'zga yaqinligi: 0..1
+function tokSim(q,t){
+  if(q===t) return 1;
+  if(isNum(q)||isNum(t)) return isNum(q)&&isNum(t)&&q.length>=3&&t.startsWith(q)?0.8:0; // raqamlar (8 / 16 gb, 12450) aniq bo'lishi kerak
+  if(q.length>=2&&t.startsWith(q)) return 0.65+0.35*q.length/t.length;               // yozilayotgan so'z boshi
+  if(q.length>=4&&t.includes(q)) return 0.7;
+  if(q.length<3||t.length<3) return 0;
+  const e=editDist(q,t), L=Math.max(q.length,t.length), lim=L<=4?1:L<=8?2:3;
+  if(e<=lim) return Math.max(0.5,1-e/L);
+  // q — t ning boshlanishi bo'lib, oxirida xato bo'lsa ("asu" ~ "asus", "lenov" ~ "lenovo")
+  if(q.length>=4&&t.length>q.length&&editDist(q,t.slice(0,q.length))<=1) return 0.6;
+  return 0;
+}
+const bigr=s=>{const r=new Map(); for(let i=0;i<s.length-1;i++){const k=s.slice(i,i+2); r.set(k,(r.get(k)||0)+1);} return r;};
+function dice(a,b){
+  if(a.length<2||b.length<2) return a===b?1:0;
+  const A=bigr(a),B=bigr(b); let x=0; for(const [k,c] of A) x+=Math.min(c,B.get(k)||0);
+  return 2*x/(a.length-1+b.length-1);
+}
+// Nom o'xshashligi: har bir yozilgan so'z tovar nomidagi eng yaqin so'z bilan solishtiriladi (uzun so'zlar og'irroq)
+function nameSim(q,name){
+  const Q=nmTok(q), T=nmTok(name); if(!Q.length||!T.length) return 0;
+  let w=0,s=0,hit=0;
+  for(const qt of Q){
+    const wt=isNum(qt)?1.2:Math.min(qt.length,6); let best=0;
+    for(const t of T){const v=tokSim(qt,t); if(v>best) best=v; if(best===1) break;}
+    w+=wt; s+=wt*best; if(best>=0.5) hit++;
+  }
+  let sc=s/w;
+  if(Q.length>1&&hit<2) sc*=0.6;                                     // ko'p so'zli qidiruvda bitta so'z mos kelishi kam
+  sc=Math.max(sc,0.95*dice(Q.join(''),T.join('')));                   // bo'shliqsiz yozilgan nomlar ("asusvivobook")
+  const extra=Math.max(0,T.length-Q.length); sc-=Math.min(0.08,extra*0.01); // juda uzun nomlar biroz pastroq
+  return Math.max(0,Math.min(1,sc));
+}
+function similarProducts(q,limit=6,except=''){
+  const v=nmNorm(q); if(v.replace(/ /g,'').length<3) return [];
+  return S.products.filter(p=>p.barcode!==except).map(p=>({p,s:nameSim(q,p.name)})).filter(x=>x.s>=0.55)
+    .sort((a,b)=>b.s-a.s||(b.p.lastIn||0)-(a.p.lastIn||0)).slice(0,limit);
+}
+function kSuggBox(){
+  const box=document.getElementById('k_sugg'), nm=document.getElementById('k_name'), bar=document.getElementById('k_bar'); if(!box||!nm) return;
+  const cur=findByCode(bar?.value);
+  if(kSuggOff===nm.value.trim()||(cur&&nmNorm(cur.name)===nmNorm(nm.value))){box.innerHTML='';return;}
+  const m=similarProducts(nm.value,6,cur?.barcode);
+  if(!m.length){box.innerHTML='';return;}
+  box.innerHTML=`<div class="note" style="margin:0;display:grid;gap:6px">
+    <div class="row" style="justify-content:space-between;gap:8px"><b>🔎 Omborda shunga o'xshash tovar kiritilgan — eski ma'lumotlar bilan kiritasizmi?</b><button type="button" class="sm" data-ksoff="1" title="Tavsiyani yopish, yangi tovar sifatida kiritish">✕ Yo'q, yangi tovar</button></div>
+    ${m.map(({p,s})=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel)">
+      <div style="min-width:0;flex:1"><b>${esc(p.name)}</b> <span class="small muted">· ${Math.round(s*100)}% o'xshash</span>
+        <div class="small muted">${esc(lineNm(p.line||'kompyuter'))} · ${p.qty>0?`omborda <b class="num">${p.qty}</b> dona`:'<span style="color:var(--bad,#e5484d)">tugagan (tarixda)</span>'} · <span class="num">${fmt(priceUzs(p))}</span> so'm${owner()?` · kelish <span class="num">${usd(p.costUsd)}</span>`:''} · oxirgi kirim ${dS(p.lastIn)} · <span class="num">${esc(p.barcode)}</span></div></div>
+      <div class="row" style="flex-wrap:nowrap;gap:6px"><button type="button" class="sm pri" data-kuse="${p.id}" title="Shu tovarning o'ziga kirim: shtrix-kod, nom, bo'lim, narxlar eskisidek">Shu tovarga qo'shish</button><button type="button" class="sm" data-kcopy="${p.id}" title="Eski ma'lumotlarni nusxalab, yangi shtrix-kodli alohida tovar">Nusxa — yangi tovar</button></div></div>`).join('')}</div>`;
+}
+let kSuggOff='';
+function kFill(p,same){
+  const k_bar=document.getElementById('k_bar'),k_name=document.getElementById('k_name'),k_line=document.getElementById('k_line'),k_cost=document.getElementById('k_cost'),k_sell=document.getElementById('k_sell'),k_hint=document.getElementById('k_hint');
+  if(same) k_bar.value=p.barcode; else if(!k_bar.value.trim()||findByCode(k_bar.value)) k_bar.value=genBarcode();
+  if(same) k_name.value=p.name;
+  if(![...k_line.options].some(o=>o.value===(p.line||'kompyuter'))) k_line.insertAdjacentHTML('beforeend',`<option value="${esc(p.line)}">${esc(lineNm(p.line))}</option>`);
+  k_line.value=p.line||'kompyuter';
+  if(owner()){ if(p.sellUzs&&kCur!=='uzs') setKCur('uzs'); k_cost.value=kCur==='uzs'?Math.round(p.costUsd*S.rate/1000)*1000:p.costUsd; k_sell.value=kCur==='uzs'?priceUzs(p):p.sellUsd; kConv(); }
+  else if(!same){ k_sell.value=kCur==='uzs'?priceUzs(p):p.sellUsd; }
+  k_hint.textContent=same?(p.qty>0?`Mavjud tovar: omborda ${p.qty} dona — soni qo'shiladi`:`Tugagan tovar qayta kirim qilinadi (avval 0 dona edi) — yana omborda ko'rinadi`)
+    :`"${p.name}" ma'lumotlari nusxalandi, yangi shtrix-kod berildi. Nomini o'zgartiring${owner()?'':', kelish narxini kiriting'}.`;
+  kSuggOff=k_name.value.trim(); document.getElementById('k_sugg').innerHTML='';
+  (same?document.getElementById('k_qty'):k_name).focus(); if(!same) k_name.select();
+}
+
 /* ---------- OMBOR ---------- */
 let oLine='';
 function vOmbor(){
   const q=oSearch.toLowerCase();
-  const list=S.products.filter(p=>(!oLow||isLow(p))&&(!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q))).sort((a,b)=>(timeOrder==='desc'?(b.lastIn||0)-(a.lastIn||0):(a.lastIn||0)-(b.lastIn||0)));
+  const zeroN=S.products.filter(p=>p.qty<=0).length; if(!zeroN) oZero=false;
+  const mQ=p=>!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q);
+  const zeroHit=q&&!oZero?S.products.filter(p=>p.qty<=0&&mQ(p)).length:0;
+  const list=S.products.filter(p=>(oZero?p.qty<=0:(p.qty>0||oLow))&&(!oLow||isLow(p))&&mQ(p)).sort((a,b)=>(timeOrder==='desc'?(b.lastIn||0)-(a.lastIn||0):(a.lastIn||0)-(b.lastIn||0)));
   const stockVal=S.products.reduce((a,p)=>a+p.costUsd*p.qty,0);
   const keys=[...new Set([...lineKeys(),...S.products.map(p=>p.line||'kompyuter')])];
-  const secs=keys.map(k=>{const P=S.products.filter(p=>(p.line||'kompyuter')===k); return {k,t:lineNm(k),n:P.length,q:P.reduce((a,p)=>a+p.qty,0),low:P.filter(isLow).length,val:P.reduce((a,p)=>a+p.costUsd*p.qty,0)};}).filter(x=>x.n||x.k!=='servis');
+  const inView=p=>oZero?p.qty<=0:p.qty>0;
+  const secs=keys.map(k=>{const P=S.products.filter(p=>(p.line||'kompyuter')===k&&inView(p)); return {k,t:lineNm(k),n:P.length,q:P.reduce((a,p)=>a+p.qty,0),low:P.filter(isLow).length,val:P.reduce((a,p)=>a+p.costUsd*p.qty,0)};}).filter(x=>x.n||x.k!=='servis');
   if(oLine&&!secs.some(x=>x.k===oLine)) oLine='';
   const shown=secs.filter(x=>(!oLine||x.k===oLine)&&(oLine||list.some(p=>(p.line||'kompyuter')===x.k)));
   return `${canStock()?`<section class="panel"><h2>Kirim qilish</h2>
     <form id="kirimF" class="form">
       <label>Shtrix-kod<span class="row" style="flex-wrap:nowrap"><input id="k_bar" required inputmode="numeric" placeholder="Skanerlang"><button type="button" class="sm" data-cam="k_bar" title="Kamera bilan skanerlash">📷</button><button type="button" class="sm" id="genBar" title="Shtrix-kodi yo'q tovar uchun">Yaratish</button></span></label>
-      <label class="full">Nomi<input id="k_name" required placeholder="Masalan: SSD Samsung 870 EVO 500GB"></label>
+      <label class="full">Nomi<input id="k_name" required autocomplete="off" placeholder="Masalan: SSD Samsung 870 EVO 500GB"></label>
+      <div class="full" id="k_sugg"></div>
       <label>Bo'lim (etiketka uchun)<span class="row" style="flex-wrap:nowrap"><select id="k_line" style="flex:1">${lineOptions(oLine||'kompyuter')}</select>${lineAddBtn('k_line')}</span></label>
       <label>Soni<input id="k_qty" type="number" min="1" value="1" required></label>
       <label>Narx valyutasi<select id="k_cur"><option value="usd" ${kCur==='usd'?'selected':''}>Dollarda ($)</option><option value="uzs" ${kCur==='uzs'?'selected':''}>So'mda</option></select></label>
@@ -427,9 +518,10 @@ function vOmbor(){
   <section class="panel">
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Tovarlar qoldig'i</h2>
     ${owner()?`<span class="chip">Ombor qiymati: <span class="num">${usd(stockVal)}</span></span>`:''}</div>
-    <div class="row" style="flex-wrap:nowrap;gap:6px;margin-bottom:12px"><input id="oSearch" placeholder="Qidirish: nomi yoki shtrix-kod" value="${esc(oSearch)}" style="flex:1;min-width:0">${(()=>{const n=S.products.filter(isLow).length;return n||oLow?`<button type="button" class="sm ${oLow?'pri':''}" data-olow="1" title="Buyurtma qilish kerak bo'lgan tovarlar">⚠ Kam qolgan (${n})</button>`:'';})()}</div>
+    <div class="row" style="flex-wrap:nowrap;gap:6px;margin-bottom:12px"><input id="oSearch" placeholder="Qidirish: nomi yoki shtrix-kod" value="${esc(oSearch)}" style="flex:1;min-width:0">${(()=>{const n=S.products.filter(isLow).length;return n||oLow?`<button type="button" class="sm ${oLow?'pri':''}" data-olow="1" title="Buyurtma qilish kerak bo'lgan tovarlar">⚠ Kam qolgan (${n})</button>`:'';})()}${zeroN?`<button type="button" class="sm ${oZero?'pri':''}" data-ozero="1" title="Qoldig'i 0 bo'lgan tovarlar: ro'yxatda ko'rinmaydi, lekin o'chirilmagan — kirim qilinsa yana chiqadi">🗄 Tugaganlar (${zeroN})</button>`:''}</div>
+    ${oZero?`<p class="small muted" style="margin:-4px 0 10px">Tugagan tovarlar tarixi: hammasi saqlanadi. Kirimda o'xshash nom yozilsa, shu yerdan tavsiya qilinadi; kirim qilinsa yana omborda ko'rinadi.</p>`:zeroHit?`<p class="small muted" style="margin:-4px 0 10px">Yana ${zeroHit} ta tugagan tovar mos keldi — "🗄 Tugaganlar" tugmasida.</p>`:''}
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">
-      ${[{k:'',t:'Hammasi',n:S.products.length,q:S.products.reduce((a,p)=>a+p.qty,0),low:S.products.filter(isLow).length,val:stockVal},...secs].map(x=>`<button type="button" data-oline="${esc(x.k)}" style="text-align:left;display:block;height:auto;white-space:normal;padding:10px 12px;border-radius:12px;border:${oLine===x.k?'2px solid var(--accent)':'1px solid var(--line)'};background:${oLine===x.k?'var(--accent-soft)':'var(--panel)'}">
+      ${[{k:'',t:oZero?'Tugaganlar — hammasi':'Hammasi',n:S.products.filter(inView).length,q:S.products.reduce((a,p)=>a+p.qty,0),low:S.products.filter(isLow).length,val:stockVal},...secs].map(x=>`<button type="button" data-oline="${esc(x.k)}" style="text-align:left;display:block;height:auto;white-space:normal;padding:10px 12px;border-radius:12px;border:${oLine===x.k?'2px solid var(--accent)':'1px solid var(--line)'};background:${oLine===x.k?'var(--accent-soft)':'var(--panel)'}">
         <div style="font-weight:700">${x.k?'📦 ':''}${esc(x.t)}</div>
         <div class="small muted" style="margin-top:4px">${x.n} xil · <span class="num">${x.q}</span> dona${x.low?` · <span style="color:var(--warn)">⚠ ${x.low}</span>`:''}</div>
         ${owner()?`<div class="small num" style="margin-top:2px">${usd(x.val)}</div>`:''}</button>`).join('')}
@@ -1526,7 +1618,7 @@ function closeModal(){camStop?.();document.getElementById('modalRoot').innerHTML
 const FT=()=>S.features||{};
 const lowThr=p=>p.minQty!=null?p.minQty:(+(FT().minQty||{})[p.line]||0);
 const isLow=p=>p.qty<lowThr(p);
-let oLow=false;
+let oLow=false, oZero=false;
 const lineNm=k=>({noutbuk:'Noutbuklar',kompyuter:'Kompyuter / qismlar',servis:'Servis'}[k]||lineTitle(k));
 function warEnd(ts,w){const d=new Date(ts); const n=+w?.n||0; if(w?.u==='kun') d.setDate(d.getDate()+n); else if(w?.u==='yil') d.setFullYear(d.getFullYear()+n); else d.setMonth(d.getMonth()+n); return d;}
 const addD=(x,n)=>{const y=new Date(x+'T12:00:00Z');y.setUTCDate(y.getUTCDate()+n);return y.toISOString().slice(0,10);};
@@ -2070,6 +2162,7 @@ document.addEventListener('submit', async (e) => {
     if (id === 'kirimF') {
       const q = +v('k_qty'), name = v('k_name');
       await act(() => db.rpc('stock_in', { p_barcode: v('k_bar'), p_name: name, p_line: v('k_line'), p_qty: q, p_cost: v('k_cost') === '' ? null : (kCur === 'uzs' ? Math.round(+v('k_cost') / S.rate * 100) / 100 : +v('k_cost')), p_sell: v('k_sell') === '' || kCur === 'uzs' ? null : +v('k_sell'), p_sell_uzs: v('k_sell') !== '' && kCur === 'uzs' ? +v('k_sell') : null }).then(must0), `${name}: +${q} dona`);
+      kSuggOff = '';
     }
     if (id === 'qabulF') {
       if (qabulBusy) return toast('Talon yozilmoqda, kuting…');
@@ -2329,6 +2422,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'od_phone') { const c = S.clients.find((c) => c.phone === t.value.replace(/\s/g, '')); if (c) document.getElementById('od_name').value = c.name; }
   if (t.id === 'r_phone') { const c = S.clients.find((c) => c.phone === t.value.replace(/\s/g, '')); if (c) document.getElementById('r_name').value = c.name; }
   if (t.id === 'k_sell') kConv();
+  if (t.id === 'k_name') { if (kSuggOff && kSuggOff !== t.value.trim()) kSuggOff = ''; clearTimeout(kSuggBox._t); kSuggBox._t = setTimeout(kSuggBox, 150); }
   if (t.id === 'd_bar') {
     const p = findByCode(t.value), h = document.getElementById('d_hint');
     if (p) { document.getElementById('d_name').value = p.name; document.getElementById('d_line').value = p.line || 'kompyuter'; if (h) h.textContent = `Mavjud tovar: omborda ${p.qty} dona. Sotish narxini bo'sh qoldirsangiz eski narx (${fmt(priceUzs(p))} so'm) qoladi.`; }
@@ -2336,7 +2430,7 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'k_bar') {
     const p = findByCode(t.value);
-    if (p) { k_name.value = p.name; k_line.value = p.line || 'kompyuter'; if (owner()) { if (p.sellUzs && kCur !== 'uzs') setKCur('uzs'); k_cost.value = kCur === 'uzs' ? Math.round(p.costUsd * S.rate / 1000) * 1000 : p.costUsd; k_sell.value = kCur === 'uzs' ? priceUzs(p) : p.sellUsd; kConv(); } k_hint.textContent = `Mavjud tovar: omborda ${p.qty} dona`; }
+    if (p) { k_name.value = p.name; k_line.value = p.line || 'kompyuter'; if (owner()) { if (p.sellUzs && kCur !== 'uzs') setKCur('uzs'); k_cost.value = kCur === 'uzs' ? Math.round(p.costUsd * S.rate / 1000) * 1000 : p.costUsd; k_sell.value = kCur === 'uzs' ? priceUzs(p) : p.sellUsd; kConv(); } k_hint.textContent = p.qty > 0 ? `Mavjud tovar: omborda ${p.qty} dona` : 'Tugagan tovar (0 dona) — kirimdan keyin yana omborda ko\'rinadi'; kSuggOff = p.name.trim(); kSuggBox(); }
   }
 });
 
@@ -2546,6 +2640,9 @@ document.addEventListener('click', async (e) => {
       if (n && u) { n.value = b.dataset.wn; u.value = b.dataset.wu; if (pre === 'lb') drawLabels(); else if (pre === 'sk') { drawStickers(); if (stkCtx.pid) warSave(stkCtx.pid, n.value, u.value); else if (stkCtx.line === 'servis') warSave('servis', n.value, u.value); } }
     }
     if (b.dataset.genbar) { const el = document.getElementById(b.dataset.genbar); if (el) { el.value = genBarcode(); el.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('d_name')?.focus(); } }
+    if (b.dataset.kuse || b.dataset.kcopy) { const p = S.products.find((x) => x.id === (b.dataset.kuse || b.dataset.kcopy)); if (p) kFill(p, !!b.dataset.kuse); }
+    if (b.dataset.ksoff) { kSuggOff = document.getElementById('k_name')?.value.trim() || ''; document.getElementById('k_sugg').innerHTML = ''; }
+    if (b.dataset.ozero) { oZero = !oZero; keepScroll(render); }
     if (b.id === 'genBar') { document.getElementById('k_bar').value = genBarcode(); document.getElementById('k_name').focus(); }
     if (b.dataset.dnew !== undefined) debtModal(b.dataset.dnew);
     if (b.dataset.dsup) { dSup = b.dataset.dsup; dFilter = 'ochiq'; window.scrollTo(0, 0); render(); }
