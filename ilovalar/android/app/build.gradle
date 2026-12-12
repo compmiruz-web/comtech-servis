@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+def ks = System.getenv("COMPMIR_KS_FILE")
+
+android {
+    namespace 'uz.compmir.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'uz.compmir.app'
+        minSdk 24
+        targetSdk 35
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
+        versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    }
+    signingConfigs {
+        if (ks) {
+            compmir {
+                storeFile file(ks)
+                storePassword System.getenv("COMPMIR_KS_PASS")
+                keyAlias System.getenv("COMPMIR_KS_ALIAS")
+                keyPassword System.getenv("COMPMIR_KS_KEY_PASS") ?: System.getenv("COMPMIR_KS_PASS")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Kalit (GitHub Secrets) bo'lmasa — debug kalit bilan imzolanadi, baribir o'rnatiladi
+            signingConfig ks ? signingConfigs.compmir : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

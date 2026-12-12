@@ -2065,15 +2065,18 @@ function subscribe() {
 function printHtml(inner, wmm, hmm) {
   const css = [...document.querySelectorAll('style')].map((s) => s.outerHTML).join('');
   const fonts = document.querySelector('link[href*="fonts.googleapis"]')?.outerHTML || '';
+  const doc = (body) => `<!doctype html><html><head><meta charset="utf-8"><title> </title>${fonts}${css}
+    <style>@page{size:${wmm}mm ${hmm ? hmm + 'mm' : 'auto'};margin:0}
+    html,body{background:#fff!important;margin:0;padding:0}:root{padding:0!important}
+    .ticket,.label,.stk{box-shadow:none!important;border-top:0!important;border-bottom:0!important;margin:0!important;max-width:none!important}
+    .label,.stk{break-after:page;border-radius:0;border-color:transparent}.pg{break-after:page}</style></head><body>${body}</body></html>`;
+  // Android ilovasi ichida — telefonning chop etish xizmati orqali
+  if (window.CompmirAndroid?.print) { try { window.CompmirAndroid.print(doc(inner), wmm | 0, hmm | 0); } catch (e) { toast('Chop etib bo\'lmadi'); } return; }
   const f = document.createElement('iframe');
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(f);
   f.contentDocument.open();
-  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title> </title>${fonts}${css}
-    <style>@page{size:${wmm}mm ${hmm ? hmm + 'mm' : 'auto'};margin:0}
-    html,body{background:#fff!important;margin:0;padding:0}:root{padding:0!important}
-    .ticket,.label,.stk{box-shadow:none!important;border-top:0!important;border-bottom:0!important;margin:0!important;max-width:none!important}
-    .label,.stk{break-after:page;border-radius:0;border-color:transparent}.pg{break-after:page}</style></head><body>${inner}</body></html>`);
+  f.contentDocument.write(doc(inner));
   f.contentDocument.close();
   setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('Chop etib bo\'lmadi'); } setTimeout(() => f.remove(), 60000); }, 600);
 }
