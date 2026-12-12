@@ -425,6 +425,48 @@ Deno.serve(async (req) => {
   if (!okSecret) return json({ error: 'forbidden' }, 403);
   const u = await req.json();
 
+  // Reklama qoralamasi: rk:ok|no:<id> — faqat rahbar tasdiqlaydi
+  if (u.callback_query && String(u.callback_query.data || '').startsWith('rk:')) {
+    const cq = u.callback_query, [, act, idS] = String(cq.data).split(':'), id = Number(idS);
+    const ans = (text: string, alert = false) => tg('answerCallbackQuery', { callback_query_id: cq.id, text, show_alert: alert }).catch(() => {});
+    try {
+      const s = await settings(db), w = await staffOf(db, s, cq.from?.id);
+      if (!w?.owner) { await ans("Buni faqat rahbar tasdiqlaydi", true); return json({ ok: true }); }
+      const { data: d } = await db.from('ad_drafts').select('*, products(id, name, photos, videos)').eq('id', id).maybeSingle();
+      if (!d) { await ans('Topilmadi'); return json({ ok: true }); }
+      if (d.status !== 'yuborildi') { await ans(d.status === 'tasdiqlandi' ? 'Allaqachon tasdiqlangan ✅' : d.status === 'rad' ? 'Allaqachon rad etilgan' : `Holati: ${d.status}`); return json({ ok: true }); }
+      const p: any = Array.isArray(d.products) ? d.products[0] : d.products, who = String(w.name || cq.from?.first_name || cq.from?.id);
+      let note = '';
+      if (act === 'ok') {
+        if (!p) throw new Error('tovar topilmadi');
+        if (d.kind === 'video') {
+          const vv = [...(Array.isArray(p.videos) ? p.videos : [])].filter((x: string) => x !== d.file_url);
+          if (vv.length >= 3) { await ans("Bu tovarda 3 ta video bor. Dasturda bittasini o'chirib, keyin qayta bosing.", true); return json({ ok: true }); }
+          vv.push(d.file_url);
+          const { error } = await db.from('products').update({ videos: vv }).eq('id', p.id); if (error) throw error;
+        } else {
+          const ph = [d.file_url, ...(Array.isArray(p.photos) ? p.photos : []).filter((x: string) => x && x !== d.file_url)].slice(0, 10);
+          const { error } = await db.from('products').update({ photos: ph, photo: ph[0] }).eq('id', p.id); if (error) throw error;
+        }
+        note = `✅ Tasdiqlandi (${who}) — dasturga joylandi`;
+      } else {
+        const m = /\/object\/public\/products\/(.+)$/.exec(String(d.file_url || ''));
+        if (m) await db.storage.from('products').remove([decodeURIComponent(m[1])]).catch(() => {});
+        note = `❌ Rad etildi (${who})`;
+      }
+      await db.from('ad_drafts').update({ status: act === 'ok' ? 'tasdiqlandi' : 'rad', decided_at: new Date().toISOString(), decided_by: who }).eq('id', id);
+      const base = String(cq.message?.caption || '').split('\n\n✅ Tasdiqlasangiz')[0];
+      for (const x of (Array.isArray(d.sent) ? d.sent : [])) {
+        await tg('editMessageCaption', { chat_id: x.chat, message_id: x.msg, caption: `${base}\n\n${note}`.slice(0, 1024), reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      }
+      await ans(act === 'ok' ? 'Dasturga joylandi ✅' : 'Rad etildi');
+    } catch (e) {
+      console.error('rk', e);
+      await ans("Xatolik: " + String((e as Error)?.message || e).slice(0, 150), true);
+    }
+    return json({ ok: true });
+  }
+
   // Tugma bosildi: "Olib ketaman" / "Qo'ng'iroq qiling"
   // Rahbar rejimi tugmalari: ad:<holat|fee>:<talon>
   if (u.callback_query && String(u.callback_query.data || '').startsWith('ad:')) {
