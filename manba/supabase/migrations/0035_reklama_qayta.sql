@@ -20,3 +20,8 @@ end $$;
 drop trigger if exists ad_drafts_redo_trg on ad_drafts;
 create trigger ad_drafts_redo_trg after insert on ad_drafts for each row execute function ad_drafts_redo();
 revoke execute on function ad_drafts_redo() from anon, public;
+
+-- Reklama tasdiqlovchi: faqat shu Telegram ID ga yuboriladi va faqat u tasdiqlay oladi (rahbar so'rovi, 2026-12-12).
+-- Dasturda: Sozlamalar → Telegram → "Reklama tasdiqlovchi".
+update settings set tg = coalesce(tg, '{}'::jsonb) || jsonb_build_object('adApprover', '726304835')
+where id = 1 and coalesce(tg->>'adApprover', '') = '';

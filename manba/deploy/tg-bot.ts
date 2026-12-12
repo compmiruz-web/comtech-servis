@@ -431,7 +431,8 @@ Deno.serve(async (req) => {
     const ans = (text: string, alert = false) => tg('answerCallbackQuery', { callback_query_id: cq.id, text, show_alert: alert }).catch(() => {});
     try {
       const s = await settings(db), w = await staffOf(db, s, cq.from?.id);
-      if (!w?.owner) { await ans("Buni faqat rahbar tasdiqlaydi", true); return json({ ok: true }); }
+      const appr = String(s.tg?.adApprover || '');
+      if (appr ? String(cq.from?.id) !== appr : !w?.owner) { await ans("Buni faqat rahbar tasdiqlaydi", true); return json({ ok: true }); }
       const { data: d } = await db.from('ad_drafts').select('*, products(id, name, photos, videos)').eq('id', id).maybeSingle();
       if (!d) { await ans('Topilmadi'); return json({ ok: true }); }
       if (d.status !== 'yuborildi') { await ans(d.status === 'tasdiqlandi' ? 'Allaqachon tasdiqlangan ✅' : d.status === 'rad' ? 'Allaqachon rad etilgan' : `Holati: ${d.status}`); return json({ ok: true }); }
@@ -669,7 +670,8 @@ Deno.serve(async (req) => {
     } else if (m.reply_to_message?.from?.is_bot && /Reklama #\d+: nimani o'zgartirish kerak\?/.test(m.reply_to_message.text || '')) {
       // Rad etilgan reklamaga izoh — qayta tayyorlashda hisobga olinadi
       const id = Number(/Reklama #(\d+)/.exec(m.reply_to_message.text)![1]), s = await settings(db), w = await staffOf(db, s, m.from?.id);
-      if (!w?.owner) await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: "Buni faqat rahbar yozadi" });
+      const appr = String(s.tg?.adApprover || '');
+      if (appr ? String(m.from?.id) !== appr : !w?.owner) await tg('sendMessage', { chat_id: chat, reply_to_message_id: m.message_id, text: "Buni faqat rahbar yozadi" });
       else {
         const { data: d } = await db.from('ad_drafts').select('feedback').eq('id', id).maybeSingle();
         const fb = [d?.feedback, text].filter(Boolean).join('\n').slice(0, 2000);
