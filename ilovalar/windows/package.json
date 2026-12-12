@@ -1,0 +1,33 @@
+{
+  "name": "compmir",
+  "productName": "COMPMIR",
+  "version": "1.0.0",
+  "description": "COMPMIR — servis, ombor va savdo hisobi",
+  "author": "COMPMIR",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "uz.compmir.app",
+    "productName": "COMPMIR",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "offline.html", "build/icon.png"],
+    "win": { "icon": "build/icon.ico" },
+    "nsis": {
+      "artifactName": "COMPMIR-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "COMPMIR"
+    },
+    "portable": { "artifactName": "COMPMIR-Portable.${ext}" }
+  }
+}
