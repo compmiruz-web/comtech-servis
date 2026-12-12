@@ -3,7 +3,7 @@
 //        /holat yoki "📋 Qurilmalarim" -> o'z qurilmalari holati.
 //        talon raqamini yozadi (masalan 1250) -> o'sha qurilma holati; tayyor bo'lsa "Olib ketaman" tugmasi.
 // Guruh yoki kanal: /id -> chat ID ni ko'rsatadi (sozlamalarga yozish uchun).
-import { admin, fmt, json, tg, tashkentNow, hhmm, attMsg, staffList, attPrompt, attDoneText, attDM, monthAtt, durTxt, dmy } from '../_shared/common.ts';
+import { admin, fmt, json, tg, tashkentNow, hhmm, attMsg, staffList, attPrompt, attDoneText, attDM, monthAtt, durTxt, dmy, escH, PAYS } from '../_shared/common.ts';
 
 const ST: Record<string, string> = { qabul: '📥 Qabul qilindi', diag: '🔍 Diagnostikada', tamir: "🔧 Ta'mirda", tayyor: '✅ Tayyor', berildi: '📦 Topshirilgan' };
 const MENU = { keyboard: [[{ text: '📋 Qurilmalarim' }]], resize_keyboard: true, is_persistent: true };
@@ -81,6 +81,149 @@ async function talonInfo(db: Db, chat: number, talon: number) {
 }
 
 
+// ===== Xodimlar rejimi: butun dastur bot ichida (Mini App) + tezkor buyruqlar =====
+// Xodim = dasturda Telegram ID'si bog'langan faol xodim (Sozlamalar → Xodimlar) yoki "Botda boshqaruvchilar" ro'yxatidagi ID.
+const APP_URL_DEF = 'https://compmiruz-web.github.io/comtech-servis/';
+const appUrl = (s: any) => String(s.tg?.appUrl || APP_URL_DEF);
+async function staffOf(db: Db, s: any, uid: unknown) {
+  if (!uid) return null;
+  const { data } = await db.from('profiles').select('id,name,role,active,tg_id').eq('tg_id', Number(uid)).eq('active', true).limit(1);
+  if (data?.length) return { ...data[0], owner: data[0].role === 'owner' };
+  if (isAdmin(s, uid)) return { id: null, name: 'Rahbar', role: 'owner', owner: true };
+  return null;
+}
+function staffMenu(s: any, w: any) {
+  const rows: any[] = [[{ text: '📱 Dasturni ochish', web_app: { url: appUrl(s) } }], [{ text: '📦 Ombor' }, { text: '⛔ Tugaganlar' }], [{ text: '🔧 Talonlar' }]];
+  if (w.owner) rows[2].push({ text: '📊 Bugun' });
+  return { keyboard: rows, resize_keyboard: true, is_persistent: true };
+}
+async function staffHello(db: Db, s: any, chat: number, w: any) {
+  // Shu chat uchun pastdagi "Menu" tugmasi dasturni ochadi (mijozlarda o'zgarmaydi)
+  await tg('setChatMenuButton', { chat_id: chat, menu_button: { type: 'web_app', text: 'COMPMIR', web_app: { url: appUrl(s) } } }).catch((e) => console.error(e));
+  await tg('sendMessage', { chat_id: chat, reply_markup: staffMenu(s, w), text:
+    `👋 ${w.name}, xodim rejimi\n\n` +
+    `📱 "Dasturni ochish" (yoki pastdagi COMPMIR tugmasi) — butun dastur shu yerda, Telegram ichida ochiladi: sotuv, ombor, kirim, talonlar, rasxod, nasiya, hisobot — hammasi o'z ruxsatlaringiz bilan. Birinchi marta login va parolingiz bilan kirasiz.\n\n` +
+    `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? '\n• 📊 Bugun — kunlik hisobot' : ''}` });
+}
+
+// Nom bo'yicha o'xshash qidiruv (dasturdagi kirim tavsiyasi bilan bir xil mantiq)
+const CYR: Record<string, string> = {'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'j','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'x','ц':'s','ч':'ch','ш':'sh','щ':'sh','ъ':'','ы':'i','ь':'','э':'e','ю':'yu','я':'ya','ў':'o','қ':'q','ғ':'g','ҳ':'h'};
+const nmNorm = (s: string) => String(s || '').toLowerCase().replace(/[а-яёўқғҳ]/g, (c) => CYR[c] ?? c).replace(/[ʻʼ'`‘’]/g, '')
+  .replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9]+/g, ' ').trim();
+const nmTok = (s: string) => nmNorm(s).split(' ').filter(Boolean);
+const isNum = (t: string) => /^\d+$/.test(t);
+function editDist(a: string, b: string) {
+  const m = a.length, n = b.length, d: number[][] = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[m][n];
+}
+function tokSim(q: string, t: string) {
+  if (q === t) return 1;
+  if (isNum(q) || isNum(t)) return isNum(q) && isNum(t) && q.length >= 3 && t.startsWith(q) ? 0.8 : 0;
+  if (q.length >= 2 && t.startsWith(q)) return 0.65 + 0.35 * q.length / t.length;
+  if (q.length >= 4 && t.includes(q)) return 0.7;
+  if (q.length < 3 || t.length < 3) return 0;
+  const e = editDist(q, t), L = Math.max(q.length, t.length), lim = L <= 4 ? 1 : L <= 8 ? 2 : 3;
+  if (e <= lim) return Math.max(0.5, 1 - e / L);
+  if (q.length >= 4 && t.length > q.length && editDist(q, t.slice(0, q.length)) <= 1) return 0.6;
+  return 0;
+}
+const bigr = (s: string) => { const r = new Map<string, number>(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); r.set(k, (r.get(k) || 0) + 1); } return r; };
+function dice(a: string, b: string) {
+  if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+  const A = bigr(a), B = bigr(b); let x = 0; for (const [k, c] of A) x += Math.min(c, B.get(k) || 0);
+  return 2 * x / (a.length - 1 + b.length - 1);
+}
+function nameSim(q: string, name: string) {
+  const Q = nmTok(q), T = nmTok(name); if (!Q.length || !T.length) return 0;
+  let w = 0, s = 0, hit = 0;
+  for (const qt of Q) {
+    const wt = isNum(qt) ? 1.2 : Math.min(qt.length, 6); let best = 0;
+    for (const t of T) { const v = tokSim(qt, t); if (v > best) best = v; if (best === 1) break; }
+    w += wt; s += wt * best; if (best >= 0.5) hit++;
+  }
+  let sc = s / w;
+  if (Q.length > 1 && hit < 2) sc *= 0.6;
+  sc = Math.max(sc, 0.95 * dice(Q.join(''), T.join('')));
+  sc -= Math.min(0.08, Math.max(0, T.length - Q.length) * 0.01);
+  return Math.max(0, Math.min(1, sc));
+}
+const PROD_COLS = 'id,name,barcode,line,qty,sell_usd,sell_uzs,last_in,created_at';
+const LINE_NM: Record<string, string> = { noutbuk: 'Noutbuklar', kompyuter: 'Kompyuter / qismlar', servis: 'Servis' };
+const priceOf = (p: any, rate: number) => Number(p.sell_uzs) ? Number(p.sell_uzs) : Math.ceil(Number(p.sell_usd) * rate / 1000) * 1000;
+async function rateOf(db: Db) { const { data } = await db.from('settings').select('rate').eq('id', 1).single(); return Number(data?.rate) || 12850; }
+async function prodText(db: Db, list: any[], w: any) {
+  const rate = await rateOf(db);
+  let costs: Record<string, number> = {};
+  if (w.owner && list.length) {
+    const { data } = await db.from('product_costs').select('product_id,cost_usd').in('product_id', list.map((p) => p.id));
+    costs = Object.fromEntries((data || []).map((c: any) => [c.product_id, Number(c.cost_usd)]));
+  }
+  return list.map((p) => {
+    const pr = priceOf(p, rate), c = costs[p.id];
+    return [`<b>${escH(p.name)}</b>`,
+      `${p.qty > 0 ? `📦 Omborda: <b>${p.qty}</b> dona` : '⛔ Tugagan (0 dona)'} · ${escH(LINE_NM[p.line] || p.line)}`,
+      `💵 Narxi: <b>${fmt(pr)}</b> so'm${Number(p.sell_usd) ? ` ($${Number(p.sell_usd)})` : ''}`,
+      ...(w.owner && c != null ? [`🔒 Kelish: $${c} (${fmt(c * rate)} so'm) · foyda ${fmt(pr - c * rate)} so'm`] : []),
+      `🏷 ${escH(p.barcode)} · oxirgi kirim ${dmy(tashkentNow(new Date(p.last_in || p.created_at)).day)}`].join('\n');
+  }).join('\n\n');
+}
+async function prodSearch(db: Db, chat: number, text: string, w: any) {
+  const d = text.replace(/\s/g, '');
+  if (/^\d{8,}$/.test(d) || /^[A-Za-z0-9-]{6,}$/.test(d) && /\d/.test(d) && !/\s/.test(text.trim())) {
+    const { data } = await db.from('products').select(PROD_COLS).eq('barcode', d).limit(1);
+    if (data?.length) return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: await prodText(db, data, w) });
+    if (/^\d+$/.test(d)) return false;
+  }
+  if (nmNorm(text).replace(/ /g, '').length < 2) return tg('sendMessage', { chat_id: chat, text: 'Tovar nomini kamida 2-3 harf bilan yozing.' });
+  const all: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data } = await db.from('products').select(PROD_COLS).range(from, from + 999);
+    all.push(...(data || [])); if (!data || data.length < 1000) break;
+  }
+  const low = nmNorm(text);
+  const hits = all.map((p) => ({ p, s: nmNorm(p.name).includes(low) ? 1 : nameSim(text, p.name) })).filter((x) => x.s >= 0.55)
+    .sort((a, b) => (b.p.qty > 0 ? 1 : 0) - (a.p.qty > 0 ? 1 : 0) || b.s - a.s).slice(0, 8).map((x) => x.p);
+  if (!hits.length) return tg('sendMessage', { chat_id: chat, text: `"${text}" — omborda bunday tovar topilmadi.` });
+  return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `🔎 "${escH(text)}" — ${hits.length} ta:\n\n` + await prodText(db, hits, w) });
+}
+async function soldOut(db: Db, chat: number) {
+  const { data, count } = await db.from('products').select('name,line,last_in', { count: 'exact' }).eq('qty', 0).order('last_in', { ascending: false, nullsFirst: false }).limit(40);
+  if (!data?.length) return tg('sendMessage', { chat_id: chat, text: "⛔ Tugagan tovar yo'q 👍" });
+  return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⛔ <b>Tugaganlar</b> (${count} ta${(count || 0) > 40 ? ', oxirgi 40 tasi' : ''}):\n\n` +
+    data.map((p: any, i: number) => `${i + 1}. ${escH(p.name)} <i>· ${escH(LINE_NM[p.line] || p.line)}</i>`).join('\n') + '\n\nQayta kirim qilish: 📱 Dasturni ochish → Ombor → Kirim.' });
+}
+async function openRepairs(db: Db, chat: number) {
+  const { data } = await db.from('repairs').select('talon,device,model,client_name,status,created_at').neq('status', 'berildi').order('talon', { ascending: false }).limit(60);
+  if (!data?.length) return tg('sendMessage', { chat_id: chat, text: "🔧 Ustaxonada ochiq talon yo'q." });
+  const by: Record<string, string[]> = {};
+  for (const r of data) (by[r.status] ||= []).push(`№${r.talon} · ${escH(r.device)}${r.model ? ' ' + escH(r.model) : ''} · ${escH(r.client_name)}`);
+  return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `🔧 <b>Ustaxona</b> (${data.length} ta ochiq)\n\n` +
+    ST_ORDER.filter((k) => by[k]).map((k) => `<b>${ST[k]}</b>\n${by[k].join('\n')}`).join('\n\n') + '\n\nTalon raqamini yozing — holati va narxini shu yerdan o\'zgartirasiz.' });
+}
+async function todayReport(db: Db, chat: number) {
+  const { day } = tashkentNow();
+  const { data: j, error } = await db.rpc('day_summary', { p_day: day });
+  if (error) throw error;
+  const bp = j.by_pay || {};
+  return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: [
+    `📊 <b>Bugun, ${dmy(day)}</b> (${tashkentNow().hm} holatiga)`, '',
+    `🛒 Sotuv: ${j.sales_count} ta · <b>${fmt(j.revenue)}</b> so'm`,
+    ...Object.entries(bp).map(([k, v]) => `   ${PAYS[k] || (k === 'nasiya' ? 'Nasiya' : k)}: ${fmt(v)}`),
+    ...(Number(j.returns_count) ? [`↩️ Vazvrat: ${j.returns_count} ta · ${fmt(j.returns)} so'm`] : []),
+    `🔧 Ustaxona: ${j.repairs_in} ta qabul, ${j.repairs_done} ta topshirildi · ${fmt(j.repair_income)} so'm`,
+    `💸 Rasxod: ${j.exp_count} ta · ${fmt(j.expenses)} so'm`,
+    ...(Number(j.credit_in) ? [`🤝 Nasiyadan tushdi: ${fmt(j.credit_in)} so'm`] : []),
+    `💰 Kassa: <b>${fmt(j.cash)}</b> so'm`,
+    `📈 Sotuv foydasi: <b>${fmt(j.profit)}</b> so'm`,
+    ...(Number(j.credit_open) ? [`⏳ Ochiq nasiya: ${fmt(j.credit_open)} so'm${Number(j.credit_overdue_count) ? ` (${j.credit_overdue_count} tasi muddati o'tgan)` : ''}`] : []),
+    `💱 Kurs: ${fmt(j.rate)}`].join('\n') });
+}
+
 // ===== Kunlik so'rovlar: abed va davomat =====
 const whoOf = (f: any) => [f?.first_name, f?.last_name].filter(Boolean).join(' ') || f?.username || 'xodim';
 async function abedSet(db: Db, s: any, day: string, msgId: number, n: number, who: string) {
@@ -140,7 +283,7 @@ Deno.serve(async (req) => {
     const cq = u.callback_query, chat = cq.message?.chat?.id, [, act, t] = String(cq.data).split(':'), talon = Number(t);
     try {
       const s = await settings(db);
-      if (!isAdmin(s, cq.from?.id)) {
+      if (!isAdmin(s, cq.from?.id) && !(await staffOf(db, s, cq.from?.id))) {
         await tg('answerCallbackQuery', { callback_query_id: cq.id, show_alert: true, text: "Sizda bu amalga ruxsat yo'q" });
         return json({ ok: true });
       }
@@ -322,6 +465,12 @@ Deno.serve(async (req) => {
   const chat = m.chat.id, text: string = (m.text || '').trim();
 
   try {
+    // Xodimmi? (faqat shaxsiy chatda, mijozlarning raqam yuborishi va QR havolasidan tashqari)
+    let staff: { s: any; w: any } | null = null;
+    if (m.chat.type === 'private' && text && !m.contact && !/^\/start\s+t\d/i.test(text) && !/^(\/holat|📋 Qurilmalarim)/.test(text)) {
+      const s0 = await settings(db), w0 = await staffOf(db, s0, m.from?.id);
+      if (w0) staff = { s: s0, w: w0 };
+    }
     if (text.startsWith('/id')) {
       await tg('sendMessage', { chat_id: chat, text: `Bu chat ID: ${chat}\nUni dasturdagi Sozlamalar → Telegram bo'limiga yozing.` });
     } else if (/^\/(kelish|ketish|davomat)(@\w+)?$/i.test(text)) {
@@ -380,7 +529,7 @@ Deno.serve(async (req) => {
     } else if (m.reply_to_message?.from?.is_bot && /№(\d+) (ta'mir|yangi) narxini yozing/.test(m.reply_to_message.text || '')) {
       // Narx javobi: guruhda (Tayyor uchun) yoki rahbar shaxsiy chatda
       const s = await settings(db);
-      const okChat = m.chat.type === 'private' ? isAdmin(s, m.from?.id) : String(chat) === String(s.tg?.group);
+      const okChat = m.chat.type === 'private' ? !!(await staffOf(db, s, m.from?.id)) : String(chat) === String(s.tg?.group);
       if (okChat) {
         const q = m.reply_to_message.text, talon = Number((q.match(/№(\d+)/) || [])[1]), makeReady = q.includes("ta'mir narxini");
         const fee = feeOf(text);
@@ -405,10 +554,22 @@ Deno.serve(async (req) => {
       }
     } else if (m.chat.type !== 'private') {
       // guruhlarda boshqa buyruqlarga javob bermaymiz
-    } else if (m.chat.type === 'private' && /^(\/start|\/admin)$/.test(text) && isAdmin(await settings(db), m.from?.id)) {
-      await tg('sendMessage', { chat_id: chat, reply_markup: { remove_keyboard: true }, text: "👑 Rahbar rejimi\n\nTalon raqamini (masalan 1250) yoki mijoz telefonining oxirgi 4+ raqamini (masalan 4567) yozing — talon chiqadi, holatini va narxini shu yerdan o'zgartirasiz." });
-    } else if (m.chat.type === 'private' && /^[\d\s+()№#-]{1,20}$/.test(text) && /\d/.test(text) && isAdmin(await settings(db), m.from?.id)) {
-      await adminSearch(db, chat, text);
+    } else if (staff) {
+      // ===== Xodim (yoki rahbar) shaxsiy chatda =====
+      const { s, w } = staff, d = text.replace(/\D/g, '');
+      if (/^\/(start|admin|menu|help)(@\w+)?$/i.test(text)) await staffHello(db, s, chat, w);
+      else if (/^\/(dastur|app)(@\w+)?$/i.test(text) || text === '📱 Dasturni ochish')
+        await tg('sendMessage', { chat_id: chat, text: '📱 COMPMIR dasturi:', reply_markup: { inline_keyboard: [[{ text: '📱 Dasturni ochish', web_app: { url: appUrl(s) } }]] } });
+      else if (text === '📦 Ombor' || /^\/ombor/i.test(text))
+        await tg('sendMessage', { chat_id: chat, text: "📦 Tovar nomini yozing (masalan: asus vivobook, ssd 512, 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi.\n\nKirim, sotuv va tahrirlash: 📱 Dasturni ochish → Ombor." });
+      else if (text === '⛔ Tugaganlar' || /^\/tugagan/i.test(text)) await soldOut(db, chat);
+      else if (text === '🔧 Talonlar' || /^\/talon(lar)?$/i.test(text)) await openRepairs(db, chat);
+      else if (text === '📊 Bugun' || /^\/(bugun|hisobot)/i.test(text)) {
+        if (w.owner) await todayReport(db, chat); else await tg('sendMessage', { chat_id: chat, text: "Kunlik hisobot faqat rahbarga ko'rinadi." });
+      } else if (/^[\d\s+()№#-]{1,20}$/.test(text) && d.length) {
+        // raqam: 7 tagacha — talon yoki telefon oxiri; uzunroq — avval shtrix-kod, topilmasa telefon
+        if (d.length <= 7 || await prodSearch(db, chat, d, w) === false) await adminSearch(db, chat, text);
+      } else await prodSearch(db, chat, text, w);
     } else if (m.chat.type === 'private' && /^\/start\s+t\d{1,7}$/i.test(text)) {
       // Talondagi QR koddan kelgan mijoz: holatini ko'rsatamiz, raqam ulanmagan bo'lsa ulashni taklif qilamiz
       const talon = Number(text.replace(/\D/g, ''));
