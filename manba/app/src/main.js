@@ -40,6 +40,7 @@ const ICONS={
  mijozlar:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17c.8-1.7 2-2.5 3.5-2.5s2.7.8 3.5 2.5M15 9h3M15 13h3"/>',
  rasxod:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/><path d="M6 6l9-3 1 3"/>',
  qarz:'<path d="M4 4h12l4 4v12H4z"/><path d="M8 11h8M8 15h5M15 4v4h4"/>',
+ ijara:'<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
  bildirish:'<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
  hisobot:'<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
  tahlil:'<path d="M3 20h18"/><path d="M4 16l5-6 4 3 7-8"/><path d="M16 5h4v4"/>',
@@ -283,6 +284,7 @@ function header(){
   document.getElementById('roleBtn').innerHTML=`<span class="ava">${esc(me().name.trim()[0]||'?').toUpperCase()}</span><span><span class="who">${esc(me().name)}</span> <span class="muted small">· ${ROLES[me().role]}</span></span>`;
   const tabs=[['mening','Mening blokim'],['sotuv','Sotuv'],['ombor','Ombor'],['ustaxona','Ustaxona'],['mijozlar','Mijozlar']];
   if(canExp()) tabs.push(['rasxod','Rasxodlar']);
+  if(owner()&&S.mods.expenses) tabs.push(['ijara','Ijara']);
   if(canCredit()) tabs.splice(tabs.findIndex(t=>t[0]==='mijozlar')+1,0,['nasiya','Nasiya']);
   if(canDebt()) tabs.push(['qarz','Qarzlar']);
   if(owner()) {tabs[0]=['xodimlar','Xodimlar']; tabs.push(['hisobot','Hisobot']); tabs.push(['tahlil','Tahlil']); const nu=S.notifs.filter(n=>!n.read).length; tabs.push(['bildirish',nu?`Bildirishnoma (${nu})`:'Bildirishnoma']);}
@@ -760,7 +762,7 @@ function applyOp(S,op){
       problem:a.problem,acc:a.accessories||'',status:'qabul',feeUzs:+a.fee_uzs||0,masterId:a.master_id||null,acceptedBy:who,doneTs:null,pickupTs:null,refusedTs:null,offline:true});
     if(a.phone&&!S.clients.some(c=>c.phone===a.phone)) S.clients.push({phone:a.phone,name:a.name,tg:false});
   } else if(op.kind==='expense'){
-    S.expenses.push({id:oid,ts,userId:who,cat:a.cat,amountUzs:+a.amount_uzs||0,note:a.note||'',toUser:a.to_user||null,pay:'naqd',offline:true});
+    S.expenses.push({id:oid,ts,userId:who,cat:a.cat,amountUzs:+a.amount_uzs||0,note:a.note||'',toUser:a.to_user||null,rentId:a.rent_id||null,pay:'naqd',offline:true});
   }
 }
 function applyPending(S){for(const op of opsGet()) if(!op.err) try{applyOp(S,op);}catch{}}
@@ -1478,6 +1480,7 @@ function vRasxod(){
     <label>Turi<select id="e_cat">${cats.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
     <label>Summa (so'm)<input id="e_sum" type="number" min="1" step="any" required class="num"></label>
     ${owner()?`<label>Kimga (oylik uchun)<select id="e_to"><option value="">—</option>${S.users.filter(u=>u.role!=='owner').map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label>`:''}
+    ${rentSel('e_rent','',true)}
     <label class="full">Izoh<input id="e_note" placeholder="Nima uchun"></label>
     <div class="full row"><button class="pri">Saqlash</button></div></form></section>
   <section class="panel"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">${owner()?'Barcha rasxodlar':'Mening rasxodlarim'}</h2>
@@ -1486,7 +1489,7 @@ function vRasxod(){
     <div class="stat"><div class="k">Shu oy jami</div><div class="v">${fmt(sum(list))}</div></div>
     ${byCat.slice(0,2).map(([k,v])=>`<div class="stat"><div class="k">${CATS[k]}</div><div class="v">${fmt(v)}</div></div>`).join('')}</div>
     <div class="tbl" style="margin-top:14px"><table><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th>${owner()?'<th>Kiritgan</th>':''}<th class="r">Summa</th>${canCancel()?'<th></th>':''}</tr></thead><tbody>
-    ${list.slice().reverse().map(e=>`<tr data-ts="${e.ts||0}"><td class="num small">${dts(e.ts)}</td><td>${CATS[e.cat]}${e.toUser?`<div class="small muted">→ ${esc(uName(e.toUser))}</div>`:''}</td><td>${esc(e.note)}</td>
+    ${list.slice().reverse().map(e=>`<tr data-ts="${e.ts||0}"><td class="num small">${dts(e.ts)}</td><td>${CATS[e.cat]}${e.rentId?`<div class="small muted">→ ${esc(rentName(e.rentId))}</div>`:''}${e.toUser?`<div class="small muted">→ ${esc(uName(e.toUser))}</div>`:''}</td><td>${esc(e.note)}</td>
     ${owner()?`<td>${esc(uName(e.userId))}</td>`:''}<td class="r num">${fmt(e.amountUzs)}</td>${canCancel()?`<td><div class="row" style="flex-wrap:nowrap">${owner()?`<button class="sm" data-expedit="${e.id}" title="O'zgartirish">✎</button>`:''}${cxBtn('rasxod',e.id,(CATS[e.cat]||e.cat)+' · '+fmt(e.amountUzs)+" so'm",'✕')}</div></td>`:''}</tr>`).join('')||`<tr><td colspan="6" class="muted">Bu oyda rasxod yo'q</td></tr>`}
     </tbody></table></div></section>`;
 }
@@ -1528,6 +1531,79 @@ function salPayModal(id,mon){
   <div class="row" style="justify-content:flex-end"><button type="button" data-close>Bekor qilish</button><button class="pri">Berildi</button></div></form>`);
   setTimeout(()=>document.getElementById('sp_sum')?.select(),0);
 }
+/* ---------- IJARA: oylik ijara to'lovlari (to'lov = 'ijara' rasxodi, rentId bilan) ---------- */
+const rentName=id=>((S.rents||[]).find(r=>r.id===id)||{name:'—'}).name;
+function rentSel(id,sel,hide){
+  const l=(S.rents||[]).filter(r=>r.active||r.id===sel); if(!l.length) return '';
+  return `<label data-rentsel ${hide?'hidden':''}>Qaysi ijara<select id="${id}"><option value="">— tanlang —</option>${l.map(r=>`<option value="${r.id}" ${r.id===sel?'selected':''}>${esc(r.name)}</option>`).join('')}<option value="boshqa">Boshqa ijara</option></select></label>`;
+}
+document.addEventListener('change',e=>{if(e.target?.id==='e_cat'||e.target?.id==='ee_cat'){const l=e.target.form?.querySelector('[data-rentsel]'); if(l) l.hidden=e.target.value!=='ijara';}});
+/* To'lovlar eng eski qarzdan boshlab yopiladi */
+function rentCalc(r){
+  const pays=(S.rentPays||[]).filter(p=>p.rentId===r.id);
+  let pool=pays.reduce((a,p)=>a+p.amountUzs,0);
+  const months=(S.rentCh||[]).filter(c=>c.rentId===r.id).sort((a,b)=>a.month<b.month?-1:1).map(c=>{
+    const need=Math.max(c.amount-c.before,0), got=Math.min(need,pool); pool-=got;
+    return {...c,paid:Math.min(c.before,c.amount)+got,left:need-got};});
+  return {pays,months,left:months.reduce((a,m)=>a+m.left,0),extra:pool};
+}
+function vIjara(){
+  if(!owner()) return `<section class="panel"><div class="lock">Ijara bo'limi faqat rahbarga ko'rinadi.</div></section>`;
+  const R=(S.rents||[]).slice().sort((a,b)=>b.active-a.active||a.ts-b.ts).map(r=>({r,c:rentCalc(r)})), cur=today().slice(0,7);
+  const debt=R.reduce((a,x)=>a+x.c.left,0), monthly=R.filter(x=>x.r.active).reduce((a,x)=>a+x.r.monthly,0);
+  const paidNow=R.reduce((a,x)=>a+x.c.pays.filter(p=>monthOf(p.ts)===cur).reduce((b,p)=>b+p.amountUzs,0),0);
+  const since=Math.min(...(S.rents||[]).map(r=>r.ts)), loose=S.expenses.filter(e=>e.cat==='ijara'&&!e.rentId&&e.ts>=since);
+  return `<section class="panel"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Ijara to'lovlari</h2><button type="button" class="pri" data-rentedit="">➕ Ijara qo'shish</button></div>
+    <div class="stats"><div class="stat"><div class="k">Jami qoldiq (qarz)</div><div class="v" ${debt?'style="color:var(--bad)"':''}>${fmt(debt)}</div></div>
+    <div class="stat"><div class="k">Har oy to'lanadi</div><div class="v">${fmt(monthly)}</div></div>
+    <div class="stat"><div class="k">Shu oy ichida berildi</div><div class="v">${fmt(paidNow)}</div></div></div>
+    <p class="small muted" style="margin-bottom:0">Yangi oy boshlanganda ijara o'zi qo'shiladi. To'lov Rasxodlarga ham "Ijara" bo'lib yoziladi, qayta kiritish shart emas.</p></section>
+  ${R.map(({r,c})=>`<section class="panel" ${r.active?'':'style="opacity:.7"'}>
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px"><div><h2 style="margin:0">${esc(r.name)}</h2><div class="small muted">Oyiga <b class="num">${fmt(r.monthly)}</b> so'm${r.active?'':" · to'xtatilgan"}${r.note?' · '+esc(r.note):''}</div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${c.left?`<span class="chip bad">Qarz: <b class="num">${fmt(c.left)}</b> so'm</span>`:`<span class="chip ok">✔ Qarz yo'q</span>`}${c.extra?`<span class="chip ok">Oldindan berilgan: <b class="num">${fmt(c.extra)}</b></span>`:''}
+      <button type="button" class="sm pri" data-rentpay="${r.id}">💵 To'lash</button><button type="button" class="sm" data-rentedit="${r.id}" title="O'zgartirish">✎</button></div></div>
+    <div class="tbl"><table><thead><tr><th>Oy</th><th class="r">Ijara</th><th class="r">To'langan</th><th class="r">Qoldi</th><th></th></tr></thead><tbody>
+    ${c.months.slice().reverse().map(m=>`<tr><td>${oyNomi(m.month)}</td><td class="r num">${fmt(m.amount)}</td><td class="r num">${fmt(m.paid)}</td><td class="r num">${m.left?`<b style="color:var(--bad)">${fmt(m.left)}</b>`:'<span class="chip ok">✔</span>'}</td><td><button type="button" class="sm" data-rentmon="${r.id}" data-m="${m.month}" title="O'zgartirish">✎</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">Hali oy hisoblanmagan</td></tr>'}
+    </tbody></table></div>
+    <h3 style="margin:14px 0 8px">To'lovlar tarixi</h3>
+    <div class="tbl"><table><thead><tr><th>Sana</th><th class="r">Summa</th><th>To'lov</th><th>Izoh</th><th>Kiritgan</th><th></th></tr></thead><tbody>
+    ${c.pays.slice().reverse().map(p=>`<tr data-ts="${p.ts}"><td class="num small">${dts(p.ts)}</td><td class="r num"><b>${fmt(p.amountUzs)}</b></td><td>${p.pay==='karta'?'Karta':'Naqd'}</td><td>${esc(p.note)}</td><td class="small">${esc(uName(p.userId))}</td>
+      <td><div class="row" style="flex-wrap:nowrap"><button type="button" class="sm" data-expedit="${p.id}" title="O'zgartirish">✎</button>${cxBtn('rasxod',p.id,'Ijara · '+fmt(p.amountUzs)+" so'm",'✕')}</div></td></tr>`).join('')||`<tr><td colspan="6" class="muted">Bu bo'limdan hali to'lov yozilmagan</td></tr>`}
+    </tbody></table></div></section>`).join('')||`<section class="panel"><p class="muted" style="margin:0">Hali ijara qo'shilmagan.</p></section>`}
+  ${loose.length?`<section class="panel"><h2>Qaysi ijara ekani belgilanmagan rasxodlar</h2><p class="small muted">Bular qoldiqdan ayrilmagan. ✎ bosib, ijarani tanlang.</p><div class="tbl"><table><tbody>
+    ${loose.map(e=>`<tr><td class="num small">${dts(e.ts)}</td><td>${esc(e.note)}</td><td class="r num">${fmt(e.amountUzs)}</td><td><button type="button" class="sm" data-expedit="${e.id}" title="O'zgartirish">✎</button></td></tr>`).join('')}</tbody></table></div></section>`:''}`;
+}
+function rentEditModal(id){
+  const r=(S.rents||[]).find(x=>x.id===id);
+  modal(`<h3>${r?"Ijarani o'zgartirish":"Ijara qo'shish"}</h3><form id="rentF" data-id="${r?r.id:''}" style="display:grid;gap:10px">
+  <label>Nomi<input id="rn_name" required value="${esc(r?.name||'')}" placeholder="Masalan: Bino ijarasi"></label>
+  <label>Bir oylik summa (so'm)<input id="rn_sum" type="number" min="1" step="any" required class="num" value="${r?r.monthly:''}"></label>
+  ${r?`<p class="small muted" style="margin:0">Yangi summa keyingi oydan hisoblanadi. Yozilgan oylarni jadvaldagi ✎ bilan o'zgartirasiz.</p>
+  <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg)"><input type="checkbox" id="rn_act" ${r.active?'checked':''} style="width:auto"> Har oy hisoblansin</label>`
+  :`<label>Qaysi oydan hisoblansin<input id="rn_start" type="month" required value="${today().slice(0,7)}"></label>`}
+  <label>Izoh<input id="rn_note" value="${esc(r?.note||'')}" placeholder="ixtiyoriy"></label>
+  <div class="row" style="justify-content:flex-end">${r?`<button type="button" class="ghost" data-rentdel="${r.id}">O'chirish</button>`:''}<button type="button" data-close>Bekor qilish</button><button class="pri">Saqlash</button></div></form>`);
+}
+function rentPayModal(id){
+  const r=S.rents.find(x=>x.id===id), c=rentCalc(r);
+  modal(`<h3>${esc(r.name)}: to'lov</h3><form id="rentPayF" data-id="${r.id}" style="display:grid;gap:10px">
+  <p class="small muted" style="margin:0">Qoldiq: <b>${fmt(c.left)}</b> so'm. To'lov eng eski oydan boshlab yopiladi.</p>
+  <label>Summa (so'm)<input id="rp_sum" type="number" min="1" step="any" required class="num" value="${c.left||''}" style="font-size:20px"></label>
+  <div class="row" style="flex-wrap:nowrap"><label style="flex:1">Sana<input id="rp_date" type="date" required value="${today()}"></label><label style="flex:1">Vaqt<input id="rp_time" type="time" required value="${tS(Date.now()).slice(0,5)}"></label></div>
+  <label>To'lov<select id="rp_pay"><option value="naqd">Naqd</option><option value="karta">Karta</option></select></label>
+  <label>Izoh<input id="rp_note" placeholder="ixtiyoriy"></label>
+  <div class="row" style="justify-content:flex-end"><button type="button" data-close>Bekor qilish</button><button class="pri">To'landi</button></div></form>`);
+  setTimeout(()=>document.getElementById('rp_sum')?.select(),0);
+}
+function rentMonModal(id,m){
+  const c=(S.rentCh||[]).find(x=>x.rentId===id&&x.month===m); if(!c) return;
+  modal(`<h3>${esc(rentName(id))}: ${oyNomi(m)}</h3><form id="rentMonF" data-id="${id}" data-m="${m}" style="display:grid;gap:10px">
+  <label>Shu oy ijarasi (so'm)<input id="rm_sum" type="number" min="0" step="any" required class="num" value="${c.amount}"></label>
+  <label>Bo'lim ochilguncha to'langani (so'm)<input id="rm_before" type="number" min="0" step="any" required class="num" value="${c.before}"></label>
+  <p class="small muted" style="margin:0">Yangi to'lovni bu yerga yozmang, "To'lash" tugmasidan kiriting.</p>
+  <div class="row" style="justify-content:flex-end"><button type="button" data-close>Bekor qilish</button><button class="pri">Saqlash</button></div></form>`);
+}
+
 /* ---------- Qo'lda KPI, oylik cheki, rasxodni tahrirlash ---------- */
 const curMon=()=>today().slice(0,7);
 const kbonOf=(uid,m)=>(S.kbon||[]).filter(k=>k.userId===uid&&k.month===(m||curMon()));
@@ -1584,11 +1660,12 @@ async function salChekModal(uid,mon){
 }
 const EXP_CATS=()=>Object.entries(CATS);
 function expEditModal(id){
-  const e=S.expenses.find(x=>x.id===id)||S.salPays.find(x=>x.id===id); if(!e) return toast('Topilmadi');
+  const e=S.expenses.find(x=>x.id===id)||S.salPays.find(x=>x.id===id)||(S.rentPays||[]).find(x=>x.id===id); if(!e) return toast('Topilmadi');
   const cat=e.cat||'oylik', staff=S.users.filter(u=>u.role!=='owner');
   modal(`<h3>Rasxodni o'zgartirish</h3><form id="expEditF" data-id="${e.id}" style="display:grid;gap:10px">
   <label>Turi<select id="ee_cat">${EXP_CATS().map(([k,t])=>`<option value="${k}" ${k===cat?'selected':''}>${esc(t)}</option>`).join('')}</select></label>
   <label>Xodim (oylik uchun)<select id="ee_to"><option value="">—</option>${staff.map(u=>`<option value="${u.id}" ${u.id===e.toUser?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>
+  ${rentSel('ee_rent',e.rentId,cat!=='ijara')}
   <label>Summa (so'm)<input id="ee_sum" type="number" min="1" step="any" required class="num" value="${e.amountUzs}" style="font-size:20px"></label>
   <div class="row" style="flex-wrap:nowrap"><label style="flex:1">Sana<input id="ee_date" type="date" required value="${dayOf(e.ts)}"></label><label style="flex:1">Vaqt<input id="ee_time" type="time" required value="${tS(e.ts).slice(0,5)}"></label></div>
   <label>To'lov<select id="ee_pay"><option value="naqd" ${e.pay!=='karta'?'selected':''}>Naqd</option><option value="karta" ${e.pay==='karta'?'selected':''}>Karta</option></select></label>
@@ -2066,7 +2143,7 @@ function featPanel(){
 }
 
 /* ---------- render & events ---------- */
-const views={tahlil:vTahlil,kafolat:vKafolat,nasiya:vNasiya,qarz:vQarz,rasxod:vRasxod,mening:vMening,xodimlar:vXodimlar,sotuv:vSotuv,ombor:vOmbor,ustaxona:vUstaxona,mijozlar:vMijozlar,hisobot:vHisobot,sozlamalar:vSozlamalar,bildirish:vBildirish};
+const views={tahlil:vTahlil,kafolat:vKafolat,nasiya:vNasiya,qarz:vQarz,rasxod:vRasxod,ijara:vIjara,mening:vMening,xodimlar:vXodimlar,sotuv:vSotuv,ombor:vOmbor,ustaxona:vUstaxona,mijozlar:vMijozlar,hisobot:vHisobot,sozlamalar:vSozlamalar,bildirish:vBildirish};
 function render(){
   header();
   document.getElementById('main').innerHTML=views[tab]();
@@ -2247,7 +2324,7 @@ async function refresh() {
   const isOwn = profs.some((p) => p.id === uid && p.role === 'owner');
   const soft = (pr) => Promise.resolve(pr).then((r) => (r.error ? [] : r.data || []), () => []);
   const canCx = profs.some((p) => p.id === uid && (p.role === 'owner' || p.can_cancel));
-  const [salPays, notifs, monthR, moves, vendDevs, vendInc, chPosts, spays, kbon, rworks, attRows, dasks, clog] = await Promise.all([
+  const [salPays, notifs, monthR, moves, vendDevs, vendInc, chPosts, spays, kbon, rworks, attRows, dasks, clog, rents, rentCh, rentPays] = await Promise.all([
     soft(db.from('expenses').select('*').eq('cat', 'oylik').order('created_at', { ascending: false }).limit(1000)),
     isOwn ? soft(db.from('notifications').select('*').order('created_at', { ascending: false }).limit(150)) : Promise.resolve([]),
     isOwn ? Promise.resolve(db.rpc('month_summary', { p_month: today().slice(0, 7) })).catch(() => ({ data: null })) : Promise.resolve({ data: null }),
@@ -2261,6 +2338,9 @@ async function refresh() {
     soft(db.from('attendance').select('*').gte('day', since.slice(0, 10))),
     soft(db.from('daily_asks').select('day,kind,answer').eq('kind', 'abed').gte('day', since.slice(0, 10))),
     canCx ? soft(db.from('cancel_log').select('id,created_at,kind,ref,summary,amount_uzs,reason,user_id').order('created_at', { ascending: false }).limit(300)) : Promise.resolve([]),
+    soft(db.from('rents').select('*').order('created_at')),
+    isOwn ? soft(db.from('rent_charges').select('*').order('month').limit(5000)) : Promise.resolve([]),
+    isOwn ? soft(allRows(() => db.from('expenses').select('*').not('rent_id', 'is', null).order('created_at')).then((data) => ({ data }))) : Promise.resolve([]),
   ]);
   if (S?.notifs && isOwn) {
     const known = new Set(S.notifs.map((n) => n.id + ':' + n.ts));
@@ -2290,7 +2370,7 @@ async function refresh() {
       id: s.id, no: s.no, ts: ms(s.created_at), enteredTs: ms(s.entered_at), userId: s.user_id, pay: s.pay, totalUzs: +s.total_uzs, rate: +s.rate || 0,
       items: (s.sale_items || []).map((i) => { const c = one(i.sale_item_costs); return { id: i.id, name: i.name, line: i.line, cond: i.cond || '', qty: i.qty, priceUzs: +i.price_uzs, listUzs: +(i.list_price_uzs || i.price_uzs), costUsd: +(c?.cost_usd || 0), rate: +(c?.rate || s.rate) }; }),
     })),
-    expenses: exps.map((e) => ({ id: e.id, ts: ms(e.created_at), userId: e.user_id, cat: e.cat, amountUzs: +e.amount_uzs, note: e.note || '', toUser: e.to_user, pay: e.pay || 'naqd' })),
+    expenses: exps.map((e) => ({ id: e.id, ts: ms(e.created_at), userId: e.user_id, cat: e.cat, amountUzs: +e.amount_uzs, note: e.note || '', toUser: e.to_user, rentId: e.rent_id || null, pay: e.pay || 'naqd' })),
     payroll: Object.fromEntries((pr.data || []).map((x) => [x.user_id, x])),
     debts: debts.map((d) => ({ id: d.id, ts: ms(d.created_at), userId: d.user_id, supplier: d.supplier, phone: d.phone || '', type: d.item_type || '',
       name: d.item_name, qty: d.qty, amount: d.amount == null ? null : +d.amount, cur: d.currency, due: d.due_date, note: d.note || '', paid: +d.paid, closed: d.closed, barcode: d.barcode || '', productId: d.product_id,
@@ -2304,6 +2384,9 @@ async function refresh() {
       due: d.due_date, note: d.note || '', userId: d.user_id, closed: d.closed })),
     cpays: cpays.map((p) => ({ id: p.id, debtId: p.debt_id, ts: ms(p.created_at), amount: +p.amount_uzs, pay: p.pay, note: p.note || '' })),
     salPays: salPays.map((e) => ({ id: e.id, ts: ms(e.created_at), userId: e.user_id, toUser: e.to_user, amountUzs: +e.amount_uzs, note: e.note || '', pay: e.pay || 'naqd' })),
+    rents: rents.map((r) => ({ id: r.id, ts: ms(r.created_at), name: r.name, monthly: +r.monthly_uzs, start: r.start_month, note: r.note || '', active: r.active })),
+    rentCh: rentCh.map((c) => ({ rentId: c.rent_id, month: c.month.slice(0, 7), amount: +c.amount_uzs, before: +c.paid_before })),
+    rentPays: rentPays.map((e) => ({ id: e.id, ts: ms(e.created_at), userId: e.user_id, cat: e.cat, amountUzs: +e.amount_uzs, note: e.note || '', toUser: null, rentId: e.rent_id, pay: e.pay || 'naqd' })),
     notifs: notifs.map((n) => ({ id: n.id, ts: ms(n.created_at), kind: n.kind, level: n.level, title: n.title, body: n.body || '', read: n.read })),
     month: monthR?.data || null,
     clog: clog.map((c) => ({ id: c.id, ts: ms(c.created_at), kind: c.kind, ref: c.ref || '', summary: c.summary || '', amount: c.amount_uzs == null ? null : +c.amount_uzs, reason: c.reason || '', userId: c.user_id })),
@@ -2512,7 +2595,9 @@ document.addEventListener('submit', async (e) => {
     if (id === 'expF') {
       const to = v('e_to');
       if (v('e_cat') === 'oylik' && !to) return toast('Oylik uchun xodimni tanlang');
-      await runOp('expense', { cat: v('e_cat'), amount_uzs: +v('e_sum'), note: v('e_note'), to_user: to || null }, 'Rasxod saqlandi');
+      const rent = v('e_cat') === 'ijara' ? v('e_rent') : '';
+      if (v('e_cat') === 'ijara' && document.getElementById('e_rent') && !rent) return toast('Qaysi ijara ekanini tanlang');
+      await runOp('expense', { cat: v('e_cat'), amount_uzs: +v('e_sum'), note: v('e_note'), to_user: to || null, rent_id: rent && rent !== 'boshqa' ? rent : null }, 'Rasxod saqlandi');
     }
     if (id === 'kpiF') {
       const d = e.target.dataset, sum = Math.round(+v('kb_sum') || 0);
@@ -2521,11 +2606,26 @@ document.addEventListener('submit', async (e) => {
       await act(() => must(d.id ? db.from('kpi_bonus').update(row).eq('id', d.id) : db.from('kpi_bonus').insert(row)), `${uName(row.user_id)}: KPI ${d.id ? "o'zgartirildi" : "qo'shildi"}`);
       closeModal();
     }
+    if (id === 'rentF') {
+      const rid = e.target.dataset.id, row = { name: v('rn_name'), monthly_uzs: +v('rn_sum'), note: v('rn_note') || null };
+      await act(() => must(rid ? db.from('rents').update({ ...row, active: document.getElementById('rn_act').checked }).eq('id', rid)
+        : db.from('rents').insert({ ...row, start_month: v('rn_start') + '-01' })), rid ? "Ijara o'zgartirildi" : "Ijara qo'shildi");
+      closeModal();
+    }
+    if (id === 'rentPayF') {
+      const at = uzToDate(v('rp_date'), v('rp_time') || '12:00');
+      await act(() => must(db.from('expenses').insert({ user_id: S.cur, cat: 'ijara', rent_id: e.target.dataset.id, amount_uzs: +v('rp_sum'), note: v('rp_note') || null, pay: v('rp_pay'), created_at: at.toISOString() })), "Ijara to'lovi yozildi");
+      closeModal();
+    }
+    if (id === 'rentMonF') {
+      await act(() => must(db.from('rent_charges').update({ amount_uzs: +v('rm_sum'), paid_before: +v('rm_before') }).eq('rent_id', e.target.dataset.id).eq('month', e.target.dataset.m + '-01')), 'Saqlandi');
+      closeModal();
+    }
     if (id === 'expEditF') {
       const cat = v('ee_cat'), to = v('ee_to');
       if (cat === 'oylik' && !to) return toast('Oylik uchun xodimni tanlang');
       const at = uzToDate(v('ee_date'), v('ee_time') || '12:00');
-      await act(() => must(db.from('expenses').update({ cat, to_user: cat === 'oylik' ? to : null, amount_uzs: +v('ee_sum'), note: v('ee_note'), pay: v('ee_pay'), created_at: at.toISOString() }).eq('id', e.target.dataset.id)), "Rasxod o'zgartirildi");
+      await act(() => must(db.from('expenses').update({ cat, ...(document.getElementById('ee_rent') ? { rent_id: cat === 'ijara' && v('ee_rent') && v('ee_rent') !== 'boshqa' ? v('ee_rent') : null } : {}), to_user: cat === 'oylik' ? to : null, amount_uzs: +v('ee_sum'), note: v('ee_note'), pay: v('ee_pay'), created_at: at.toISOString() }).eq('id', e.target.dataset.id)), "Rasxod o'zgartirildi");
       closeModal();
     }
     if (id === 'partF') {
@@ -3017,6 +3117,14 @@ document.addEventListener('click', async (e) => {
     if (b.dataset.cdelyes) { await act(() => must(db.from('customer_debts').delete().eq('id', b.dataset.cdelyes)), "Nasiya o'chirildi"); closeModal(); }
     if (b.dataset.return) returnModal(b.dataset.return);
     if (b.dataset.receipt) { const sl = [...S.sales, ...Object.values(extraSales).flat()].find((x) => x.id === b.dataset.receipt); if (sl) receiptModal(sl); }
+    if (b.dataset.rentedit !== undefined) rentEditModal(b.dataset.rentedit);
+    if (b.dataset.rentpay) rentPayModal(b.dataset.rentpay);
+    if (b.dataset.rentmon) rentMonModal(b.dataset.rentmon, b.dataset.m);
+    if (b.dataset.rentdel) {
+      modal(`<h3>Ijara o'chirilsinmi?</h3><p class="muted" style="margin:0">${esc(rentName(b.dataset.rentdel))}. Oylar hisobi o'chadi, berilgan to'lovlar Rasxodlarda qoladi.</p>
+        <div class="row" style="justify-content:flex-end"><button type="button" data-close>Bekor qilish</button><button class="pri" data-rentdelyes="${b.dataset.rentdel}">Ha, o'chirish</button></div>`);
+    }
+    if (b.dataset.rentdelyes) { await act(() => must(db.from('rents').delete().eq('id', b.dataset.rentdelyes)), "Ijara o'chirildi"); closeModal(); }
     if (b.dataset.deldebt) {
       const d = S.debts.find((x) => x.id === b.dataset.deldebt);
       modal(`<h3>Qarz o'chirilsinmi?</h3><p class="muted" style="margin:0">${esc(d.supplier)} · ${esc(d.name)}. To'lovlar tarixi ham o'chadi.</p>
