@@ -1750,13 +1750,80 @@ function findProducts(q){
   return S.products.filter((p) => { const h = (p.name + ' ' + p.barcode).toLowerCase(); return words.every((w) => h.includes(w)); })
     .sort((a, b) => (b.qty > 0) - (a.qty > 0) || a.name.localeCompare(b.name));
 }
+/* Qidiruvdagi tovar videosi: ovozsiz, o'zi aylanadi. Fayl bir marta yuklanadi va qurilmada saqlanadi
+   (sw.js shu nomli keshni o'chirmaydi) — trafik tejaladi, internetsiz ham chiqadi. */
+const VID_CACHE = 'compmir-video-v1', VID_CACHE_MAX = 120;
+const vidMem = new Map(); let vidRun = 0; const vidWait = [];
+const vidSlot = () => vidRun < 3 ? (vidRun++, Promise.resolve()) : new Promise((r) => vidWait.push(r));
+const vidFree = () => { const n = vidWait.shift(); if (n) n(); else vidRun--; };
+async function vidFetch(url){
+  const c = await (window.caches ? caches.open(VID_CACHE) : Promise.resolve(null)).catch(() => null);
+  let r = c && await c.match(url).catch(() => null);
+  if (!r) {
+    r = await fetch(url); if (!r.ok) throw new Error('video ' + r.status);
+    if (c) { try { await c.put(url, r.clone()); const ks = await c.keys(); for (const k of ks.slice(0, Math.max(0, ks.length - VID_CACHE_MAX))) await c.delete(k); } catch {} }
+  }
+  return URL.createObjectURL(await r.blob());
+}
+function vidSrc(url, wanted){
+  if (!vidMem.has(url)) {
+    const p = vidSlot().then(async () => { try { return wanted() ? await vidFetch(url) : null; } finally { vidFree(); } });
+    vidMem.set(url, p); p.then((x) => { if (!x) vidMem.delete(url); }, () => vidMem.delete(url));
+  }
+  return vidMem.get(url);
+}
+const vidPlay = (v) => { v.play()?.catch(() => {}); };
+async function vidShow(v){
+  v.dataset.on = '1';
+  if (v.getAttribute('src')) return vidPlay(v);
+  if (v.dataset.busy) return; v.dataset.busy = '1';
+  const want = () => v.isConnected && v.dataset.on === '1';
+  let u = null, err = false; try { u = await vidSrc(v.dataset.v, want); } catch { err = true; }
+  delete v.dataset.busy;
+  if (!v.isConnected) return;
+  if (err) return v.closest('.sv').classList.add('err');
+  if (u) { v.src = u; if (want()) vidPlay(v); } else if (want()) vidShow(v);
+}
+const vidIO = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => {
+  if (e.isIntersecting) vidShow(e.target); else { e.target.dataset.on = ''; e.target.pause(); }
+}), { rootMargin: '40px' }) : null;
+// Oxirgi qo'shilgan video va birinchi (asosiy) rasm ko'rsatiladi
+function suggMedia(p){
+  const v = p.videos?.at(-1), ph = p.photos?.[0] || p.photo;
+  if (!v && !ph) return null;
+  const el = document.createElement('span'); el.className = 'sv';
+  if (!v) { el.classList.add('ok', 'pic'); el.style.backgroundImage = `url("${ph}")`; return el; }
+  const m = document.createElement('video');
+  m.muted = m.defaultMuted = m.loop = m.playsInline = true; m.setAttribute('playsinline', ''); m.disablePictureInPicture = true; m.dataset.v = v;
+  m.addEventListener('playing', () => el.classList.add('ok'));
+  m.addEventListener('error', () => { el.classList.add('err'); });
+  el.append(m); return el;
+}
+let suggT = 0;
 function showSugg(q){
   const box = document.getElementById('sugg'); if (!box) return;
-  const v = String(q||'').trim();
-  if (v.length < 2 || S.products.some((p) => p.barcode === v)) { box.innerHTML = ''; return; }
-  const m = findProducts(v);
-  box.innerHTML = m.slice(0, 10).map((p) => `<button type="button" data-add="${p.id}"><span>${esc(p.name)}${condTag(p)} <span class="muted small">· ${p.qty} dona</span></span><span class="num" style="text-align:right">${fmt(priceUzs(p))} so'm<div class="small muted">${usd(usdP(p))}</div></span></button>`).join('')
-    || `<div class="small muted" style="padding:6px 8px">"${esc(v)}" bo'yicha tovar topilmadi</div>`;
+  const v = String(q||'').trim(); clearTimeout(suggT);
+  const drop = (el) => { const m = el.querySelector?.('video'); if (m) { vidIO?.unobserve(m); m.dataset.on = ''; m.pause(); } el.remove(); };
+  if (v.length < 2 || S.products.some((p) => p.barcode === v)) { [...box.children].forEach(drop); return; }
+  const list = findProducts(v).slice(0, 10);
+  if (!list.length) { [...box.children].forEach(drop); box.innerHTML = `<div class="small muted" style="padding:6px 8px">"${esc(v)}" bo'yicha tovar topilmadi</div>`; return; }
+  // Yozish davomida ro'yxatda qolgan qatorlar qayta yaratilmaydi — videosi uzilmay aylanaveradi
+  const old = new Map([...box.children].map((el) => [el.dataset.key, el]));
+  const rows = list.map((p) => {
+    const key = [p.id, p.videos?.at(-1) || p.photos?.[0] || p.photo || ''].join('|');
+    let b = old.get(key);
+    if (b) old.delete(key);
+    else {
+      b = document.createElement('button'); b.type = 'button'; b.dataset.add = p.id; b.dataset.key = key;
+      const m = suggMedia(p); if (m) { b.classList.add('hasv'); b.append(m); }
+      b.insertAdjacentHTML('beforeend', '<span class="si"></span>');
+    }
+    b.querySelector('.si').innerHTML = `<span>${esc(p.name)}${condTag(p)} <span class="muted small">· ${p.qty} dona</span></span><span class="num sp">${fmt(priceUzs(p))} so'm<div class="small muted">${usd(usdP(p))}</div></span>`;
+    return b;
+  });
+  old.forEach(drop);
+  rows.forEach((b, i) => { if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null); b.classList.toggle('top', i === 0); });
+  suggT = setTimeout(() => rows.forEach((b) => { const m = b.querySelector('video'); if (!m || !m.isConnected) return; if (vidIO) { vidIO.unobserve(m); vidIO.observe(m); } else vidShow(m); }), 250);
 }
 function payModal(id){
   const u=S.users.find(x=>x.id===id), p=payroll(u);
