@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import qrcode from 'qrcode-generator';
+import { adInfo, priceKey, loadFonts, paintPrice, fixImage, fixVideo, canFixVideo } from './reklama.js';
 
 
 // Barcha sanalar O'zbekiston (Toshkent) vaqti bo'yicha — qurilma soati/mintaqasi qanday bo'lishidan qat'i nazar
@@ -1647,10 +1648,11 @@ function postCaption(p){
 }
 async function shareProduct(id){
   const p=S.products.find(x=>x.id===id); if(!p) return;
+  if(adWait(p)) return;
   const text=postCaption(p);
   try{await navigator.clipboard.writeText(text);}catch{}
   let files=[];
-  try{files=await Promise.all([...(p.videos||[]).map(u=>[u,'v']),...(p.photos||[]).map(u=>[u,'r'])].slice(0,10).map(async([u,k],i)=>{const b=await fetch(u).then(r=>r.blob());return k==='v'?new File([b],`tovar-video-${i+1}.${/webm/.test(b.type)?'webm':/quicktime/.test(b.type)?'mov':'mp4'}`,{type:b.type||'video/mp4'}):new File([b],`tovar-${i+1}.jpg`,{type:b.type||'image/jpeg'});}));}catch{files=[];}
+  try{files=await Promise.all([...(p.videos||[]).map(u=>[u,'v']),...(p.photos||[]).map(u=>[u,'r'])].filter(([u])=>!adInfo(u,p)?.stale).slice(0,10).map(async([u,k],i)=>{const b=await fetch(u).then(r=>r.blob());return k==='v'?new File([b],`tovar-video-${i+1}.${/webm/.test(b.type)?'webm':/quicktime/.test(b.type)?'mov':'mp4'}`,{type:b.type||'video/mp4'}):new File([b],`tovar-${i+1}.jpg`,{type:b.type||'image/jpeg'});}));}catch{files=[];}
   if(files.length&&navigator.canShare?.({files})){
     try{await navigator.share({files,text});toast("Instagram'ni tanlang — matn nusxalangan, \"Joylashtirish\" (Вставить) qiling");return;}catch(e){if(e?.name==='AbortError')return;}
   }
@@ -1659,6 +1661,38 @@ async function shareProduct(id){
   modal(`<h3>Instagram uchun post</h3><p class="small muted">${files.length?`Rasm/videolar (${files.length} ta) yuklab olindi. `:''}Matn nusxalandi. Instagram'da yangi post oching, rasmlarni tanlang va matnni joylashtiring. Telefonda bu tugma rasmni to'g'ridan-to'g'ri Instagram'ga ulashadi.</p>
   <textarea readonly style="width:100%;min-height:180px">${esc(text)}</textarea>
   <div class="row" style="justify-content:flex-end"><button type="button" data-close>Yopish</button><button type="button" class="pri" data-openurl="https://www.instagram.com/${esc(ig)}">Instagram'ni ochish</button></div>`);
+}
+/* Narx o'zgarsa reklama rasm/videolari o'zi yangilanadi: fayl shu qurilmada qayta yig'iladi va bazaga qo'yiladi.
+   Rahbar qurilmasi birinchi (8 soniya), boshqa xodimlarniki faqat u bajarmagan bo'lsa (90 soniyadan keyin). */
+let adT=0, adRun=false, adVid=null; const adFail=new Map();
+const adStale=p=>[...new Set([...(p.videos||[]),...(p.photos||[])])].filter(u=>{const a=adInfo(u,p); return a&&a.stale&&a.fix&&(a.ext!=='mp4'||adVid!==false)&&(adFail.get(u+priceKey(p))||0)<2;});
+function adsSoon(ms){ clearTimeout(adT); if(!S||OFF||!canStock()||!navigator.onLine||!S.products.some(p=>!p.offline&&adStale(p).length)) return; adT=setTimeout(adsFix,ms??(owner()?8000:90000+Math.random()*60000)); }
+function adWait(p){ if(!canStock()||!navigator.onLine||!adStale(p).length) return false; adsSoon(0); toast("Reklamadagi narx yangilanyapti — bir daqiqadan keyin qayta bosing"); return true; }
+async function adsFix(){
+  if(adRun||!S) return; adRun=true; let done=0;
+  try{
+    if(adVid===null) adVid=await canFixVideo();
+    for(let i=0;i<400;i++){
+      const p=S?.products.find(x=>!x.offline&&adStale(x).length); if(!p||!navigator.onLine) break;
+      const url=adStale(p)[0], key=priceKey(p), a=adInfo(url,p);
+      try{
+        const get=async u=>{const r=await fetch(u); if(!r.ok) throw new Error('fayl '+r.status); return r.blob();};
+        const src=await get(a.src).catch(()=>get(url)), out=a.ext==='mp4'?await fixVideo(src,key):await fixImage(src,key);
+        // Saqlashdan oldin bazadagi oxirgi holat: narx yana o'zgargan yoki boshqa qurilma ulgurgan bo'lishi mumkin
+        const cur=async()=>must0(await db.from('products').select('sell_usd,sell_uzs,photos,videos').eq('id',p.id).single());
+        const fresh=r=>{Object.assign(p,{sellUsd:+r.sell_usd,sellUzs:r.sell_uzs==null?null:+r.sell_uzs,photos:(r.photos||[]).filter(Boolean),videos:(r.videos||[]).filter(Boolean)}); p.photo=p.photos[0]||p.photo; return priceKey(p)===key&&[...p.videos,...p.photos].includes(url);};
+        if(!fresh(await cur())) continue;
+        const path=`${p.id}/reklama-${a.n}-n${key}-${Date.now().toString(36)}.${a.ext}`;
+        const {error}=await db.storage.from('products').upload(path,out,{contentType:a.ext==='mp4'?'video/mp4':'image/png',cacheControl:'31536000'}); if(error) throw error;
+        const nu=db.storage.from('products').getPublicUrl(path).data.publicUrl;
+        if(!fresh(await cur())){storageDrop(nu); continue;}
+        const f=a.ext==='mp4'?'videos':'photos', arr=p[f].map(u=>u===url?nu:u);
+        must0(await db.rpc('product_set_extra',{p_id:p.id,p:{[f]:arr}}));
+        p[f]=arr; if(f==='photos') p.photo=arr[0]; if(a.derived) storageDrop(url); done++;
+      }catch(e){ console.warn('reklama narxi',p.name,e); if(isNetErr(e)) break; const k=url+key; adFail.set(k,(adFail.get(k)||0)+1); }
+    }
+  } finally { adRun=false; }
+  if(done) toast(`Reklamadagi narx yangilandi (${done} ta rasm/video)`);
 }
 let notifMon=null;
 function vBildirish(){
@@ -1787,15 +1821,22 @@ async function vidShow(v){
 const vidIO = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => {
   if (e.isIntersecting) vidShow(e.target); else { e.target.dataset.on = ''; e.target.pause(); }
 }), { rootMargin: '40px' }) : null;
-// Oxirgi qo'shilgan video va birinchi (asosiy) rasm ko'rsatiladi
+// Oxirgi qo'shilgan video va birinchi (asosiy) rasm ko'rsatiladi. Ichidagi narx eskirgan-u tuzatib bo'lmasa — ko'rsatilmaydi
+const adBad = (u, p) => { const a = adInfo(u, p); return !!a && a.stale && !a.fix; };
+const suggUrls = (p) => [p.videos?.findLast((u) => !adBad(u, p)), (p.photos?.length ? p.photos : [p.photo]).find((u) => u && !adInfo(u, p)?.stale)];
 function suggMedia(p){
-  const v = p.videos?.at(-1), ph = p.photos?.[0] || p.photo;
+  const [v, ph] = suggUrls(p);
   if (!v && !ph) return null;
   const el = document.createElement('span'); el.className = 'sv';
   if (!v) { el.classList.add('ok', 'pic'); el.style.backgroundImage = `url("${ph}")`; return el; }
   const m = document.createElement('video');
   m.muted = m.defaultMuted = m.loop = m.playsInline = true; m.setAttribute('playsinline', ''); m.disablePictureInPicture = true; m.dataset.v = v;
   m.addEventListener('playing', () => el.classList.add('ok'));
+  if (adInfo(v, p)?.stale) {   // yangi fayl tayyor bo'lguncha to'g'ri narx video ustiga jonli chiziladi
+    const c = document.createElement('canvas'); c.width = 540; c.height = 960; const x = c.getContext('2d'), key = priceKey(p); let at = -1;
+    const step = () => { if (!m.isConnected && at >= 0) return; if (m.readyState >= 2 && m.currentTime !== at) { at = m.currentTime; x.drawImage(m, 0, 0, 540, 960); paintPrice(x, 540, 960, key); } if (!m.paused) requestAnimationFrame(step); };
+    m.addEventListener('playing', () => loadFonts().then(step, step)); m.className = 'src'; el.append(c);
+  }
   m.addEventListener('error', () => { el.classList.add('err'); });
   el.append(m); return el;
 }
@@ -1810,7 +1851,7 @@ function showSugg(q){
   // Yozish davomida ro'yxatda qolgan qatorlar qayta yaratilmaydi — videosi uzilmay aylanaveradi
   const old = new Map([...box.children].map((el) => [el.dataset.key, el]));
   const rows = list.map((p) => {
-    const key = [p.id, p.videos?.at(-1) || p.photos?.[0] || p.photo || ''].join('|');
+    const key = [p.id, ...suggUrls(p), priceKey(p)].join('|');
     let b = old.get(key);
     if (b) old.delete(key);
     else {
@@ -2277,7 +2318,7 @@ async function refresh() {
   };
   Object.assign(CLK, { tz: S.clock.tz || 'Asia/Tashkent', adj: +S.clock.adj || 0, sync: S.clock.sync !== false });
   if (!syncClock._t || Date.now() - syncClock._t > 10 * 60000) syncClock();
-  saveCache(); applyPending(S);
+  saveCache(); applyPending(S); adsSoon();
   if (OFF) { OFF = false; setTimeout(() => { subscribe(); netBar(); flushOps(); }, 0); }
   applySkin();
 }
@@ -2914,7 +2955,7 @@ document.addEventListener('click', async (e) => {
     if (b.dataset.ocond !== undefined) { oCond = b.dataset.ocond; keepScroll(render); }
     if (b.dataset.oline !== undefined) { oLine = b.dataset.oline; keepScroll(render); }
     if (b.dataset.anp) { anPeriod = b.dataset.anp; keepScroll(render); }
-    if (b.dataset.chpost) { const id = b.dataset.chpost; await act(() => db.rpc('channel_post_now', { p_product: id }).then(must0), 'Navbatga qo\'yildi — 5 daqiqa ichida kanalga joylanadi'); pExtraModal(id); }
+    if (b.dataset.chpost) { const id = b.dataset.chpost, cp = S.products.find((x) => x.id === id); if (cp && adWait(cp)) return; await act(() => db.rpc('channel_post_now', { p_product: id }).then(must0), 'Navbatga qo\'yildi — 5 daqiqa ichida kanalga joylanadi'); pExtraModal(id); }
     if (b.dataset.copy) { const el = document.getElementById(b.dataset.copy); try { await navigator.clipboard.writeText(el.value); toast('Nusxalandi'); } catch { el.select(); document.execCommand('copy'); toast('Nusxalandi'); } }
     if (b.dataset.pdel) modal(`<h3>Tovarni o'chirish</h3><p>${esc(S.products.find((p) => p.id === b.dataset.pdel)?.name || '')} butunlay o'chirilsinmi? Sotuvlar tarixida nomi saqlanib qoladi.</p><div class="row" style="justify-content:flex-end"><button type="button" data-close>Yo'q</button><button class="pri" data-pdelyes="${b.dataset.pdel}">Ha, o'chirish</button></div>`);
     if (b.dataset.pdelyes) { await act(() => db.rpc('owner_product_delete', { p_id: b.dataset.pdelyes }).then(must0), "Tovar o'chirildi"); closeModal(); }
