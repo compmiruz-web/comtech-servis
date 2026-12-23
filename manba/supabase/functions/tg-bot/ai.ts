@@ -4,6 +4,7 @@
 // Bepul rejada Google yuborilgan matndan foydalanadi, shuning uchun mijoz ismi, telefoni va qarzlari yuborilmaydi:
 //   1) bazadan AI faqat "ai" sxemasini ko'radi (unda mijoz ma'lumoti yo'q); 2) rahbar yozgan ism va raqamlar MIJOZ1, TELEFON1 bilan almashtiriladi.
 import { env, hhmm, phoneKey, tashkentNow, tg } from '../_shared/common.ts';
+import { chatUrl, type Contact } from './mijoz.ts';
 
 // Birinchisining bepul chegarasi tugasa yoki band bo'lsa, keyingisi ishlaydi (har model chegarasi alohida)
 const AI_MODELS = () => env('GEMINI_MODEL', 'gemini-helium,gemini-3.5-flash-lite').split(',').map((x) => x.trim()).filter(Boolean);
@@ -91,7 +92,7 @@ Sanalar YYYY-MM-DD, aytilmasa berma.`,
       rate: nnum(), what: { type: 'string', enum: ['sale', 'expense', 'return', 'stock_move'] }, id: nstr(),
     } } } } } },
   { type: 'function', name: 'write_client', description: "Bitta mijozga xabar matnini tayyorlaydi. Rahbarga matn va mijozning Telegram chatini ochadigan tugma ko'rsatiladi, o'zi yuborilmaydi. talon, phone yoki name dan bittasini ber.",
-    parameters: { type: 'object', required: ['text'], properties: { talon: { type: 'integer' }, phone: nstr('Telefon yoki uning belgisi (TELEFON1)'), name: nstr('Mijoz ismi yoki uning belgisi (MIJOZ1)'), text: nstr("Xabar matni, ism o'rniga {ism}") } } },
+    parameters: { type: 'object', required: ['text'], properties: { talon: { type: 'integer' }, phone: nstr('Telefon yoki uning belgisi (TELEFON1)'), name: nstr('Mijoz ismi, @username yoki uning belgisi (MIJOZ1)'), text: nstr("Xabar matni, ism o'rniga {ism}") } } },
 ];
 
 const aiSay = async (chat: number, text: string, extra: Record<string, unknown> = {}) => {
@@ -134,6 +135,7 @@ export function aiMasker(words: { names: string[]; other: string[] }, norm: Norm
     return m;
   };
   const hide = (t: string) => t
+    .replace(/(?<![\w.])@[a-z]\w{3,31}/gi, (u) => put('MIJOZ', u.toLowerCase(), u))
     .replace(AI_PHONE, (p) => { const d = p.replace(/\D/g, ''); return /^\d{4,}0{5}$/.test(d) ? p : put('TELEFON', d.slice(-9), p.trim()); })   // 150000000 — pul
     .replace(/[\p{L}ʻʼ‘’'`]{3,}/gu, (w) => {
       const full = norm(w).replace(/ /g, '');
@@ -268,7 +270,7 @@ async function aiTool(db: any, chat: number, uid: string, name: string, input: a
     if (name === 'write_client') {
       const text = String(input?.text || '').trim();
       if (!text || text.length > 1000) return { text: 'Matn 1-1000 belgi bo\'lsin', error: true };
-      const to = (await findClients(db, input, norm)).filter((c) => phoneKey(c.phone).length === 9);
+      const to = (await findClients(db, input, norm)).filter((c) => phoneKey(c.phone).length === 9 || c.username);
       if (!to.length) return { text: "Bunday mijoz yoki uning telefoni topilmadi. Rahbardan talon raqami yoki telefonini so'ra.", error: true };
       if (to.length > MAX_CLIENTS) return { text: `Bu ismli ${to.length} ta mijoz bor. Rahbardan talon raqami yoki telefonini so'ra.`, error: true };
       letters.push({ text, to });
@@ -282,11 +284,22 @@ async function aiTool(db: any, chat: number, uid: string, name: string, input: a
 }
 
 // ===== Mijozga xabar: rahbar o'z akkauntidan yuboradi. Ism va telefon shu yerda qo'yiladi, AI ga qaytmaydi =====
-type Client = { name: string; phone: string };
+type Client = { name: string; phone: string; username?: string | null };
 type Letter = { text: string; to: Client[] };
 const MAX_CLIENTS = 6;
 async function findClients(db: any, q: { talon?: number; phone?: string; name?: string }, norm: Norm): Promise<Client[]> {
   const must = ({ data, error }: any) => { if (error) throw error; return data || []; };
+  const every = async (table: string, cols: string, by: string) => {   // PostgREST bir martada 1000 qator beradi
+    const all: any[] = [];
+    for (let i = 0; ; i += 1000) { const p = must(await db.from(table).select(cols).order(by).range(i, i + 999)); all.push(...p); if (p.length < 1000) return all; }
+  };
+  // "Mijozlar" bo'limida username bo'lsa, chat telefon orqali emas, username orqali ochiladi (ishonchliroq)
+  const contacts: Contact[] = await every('tg_contacts', '*', 'id');
+  const byKey = new Map(contacts.filter((c) => c.phone && c.username).map((c) => [phoneKey(c.phone!), c.username]));
+  const found = await pickClients();
+  return found.map((c) => ({ ...c, username: c.username || byKey.get(phoneKey(c.phone)) || null }));
+
+  async function pickClients(): Promise<Client[]> {
   if (q.talon) return must(await db.from('repairs').select('client_name,client_phone').eq('talon', q.talon)).map((r: any) => ({ name: r.client_name || '', phone: r.client_phone || '' }));
   if (q.phone) {
     const key = phoneKey(q.phone); if (key.length !== 9) return [];
@@ -294,28 +307,25 @@ async function findClients(db: any, q: { talon?: number; phone?: string; name?: 
     return [{ name: c?.name || '', phone: key }];
   }
   const want = norm(q.name || '').split(' ').filter(Boolean); if (!want.length) return [];
-  const all: Client[] = [];
-  for (let i = 0; ; i += 1000) {   // PostgREST bir martada 1000 qator beradi
-    const page = must(await db.from('clients').select('name,phone').order('phone').range(i, i + 999));
-    all.push(...page); if (page.length < 1000) break;
-  }
+  const all: Client[] = [...contacts.map((c) => ({ name: c.name, phone: c.phone || '', username: c.username })), ...await every('clients', 'name,phone', 'phone')];
   all.push(...must(await db.from('customer_debts').select('client_name,client_phone').eq('closed', false)).map((d: any) => ({ name: d.client_name || '', phone: d.client_phone || '' })));
   const seen = new Set<string>();
   return all.filter((c) => {
-    const have = norm(c.name || '').split(' '), key = phoneKey(c.phone);
+    const have = norm(`${c.name || ''} ${c.username || ''}`).split(' '), key = phoneKey(c.phone) || `@${c.username}`;
     if (!want.every((w) => have.includes(w)) || seen.has(key)) return false;
     seen.add(key); return true;
   });
+  }
 }
 /** Ism o'rnida telefon turgan yoki ism yo'q bo'lsa, {ism} vergul-bo'shlig'i bilan olib tashlanadi */
 export const letterText = (t: string, name: string) => /\p{L}/u.test(name) ? t.replaceAll('{ism}', name.trim()) : t.replace(/,?[ \t]*\{ism\}/g, '').trim();
 async function sendLetter(chat: number, l: Letter) {
   for (const c of l.to) {
-    const phone = `+998${phoneKey(c.phone)}`, text = letterText(l.text, c.name), q = encodeURIComponent(text);
-    const head = `✉️ ${[/\p{L}/u.test(c.name) && c.name.trim(), phone].filter(Boolean).join(' · ')}\n\n`;
+    const phone = phoneKey(c.phone).length === 9 ? `+998${phoneKey(c.phone)}` : null, text = letterText(l.text, c.name), q = encodeURIComponent(text);
+    const head = `✉️ ${[/\p{L}/u.test(c.name) && c.name.trim(), c.username && `@${c.username}`, phone].filter(Boolean).join(' · ')}\n\n`;
     const body = { chat_id: chat, text: `${head}${text}\n\nTugma chatni ochadi, matn tayyor turadi. Chat ochilmasa, mijoz Telegramda yo'q yoki raqamini yashirgan: matnni bosib nusxalang va SMS qiling.`, entities: [{ type: 'pre', offset: head.length, length: text.length }] };
     // Juda uzun havolani Telegram qabul qilmaydi: unda chat matnsiz ochiladi, matn nusxalanadi
-    const url = `https://t.me/${phone}${q.length <= 1500 ? `?text=${q}` : ''}`;
+    const url = chatUrl({ username: c.username, phone }, q.length <= 1500 ? `?text=${q}` : '');
     await tg('sendMessage', { ...body, reply_markup: { inline_keyboard: [[{ text: '✉️ Chatni ochish', url }]] } });
   }
 }
