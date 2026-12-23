@@ -141,3 +141,11 @@
 ## Keyingi g'oyalar (hali qilinmagan)
 - Mijozga Telegram orqali chek / kafolat taloni yuborish
 - Yetkazib beruvchilar bo'yicha buyurtma ro'yxati (kam qolganlardan avtomatik)
+
+### 2026-12-23 — Telegram botda AI yordamchi (0036, Google Gemini bepul reja)
+- Faqat rahbar (Telegram ID'si dasturdagi rahbar profiliga bog'langan) shaxsiy chatda oddiy gap bilan yozadi. Tovar nomi yoki raqam yozilsa avvalgi tezkor qidiruv ishlaydi, `/ai ...` har doim AI ga boradi
+- Kod: `manba/supabase/functions/tg-bot/ai.ts`. Kalit: Supabase → Edge Functions → Secrets → `GEMINI_API_KEY` (bo'lmasa AI o'chiq, bot avvalgidek). Modellar: `GEMINI_MODEL` siri (asl holda `gemini-helium,gemini-3.5-flash-lite` — birinchisining chegarasi tugasa ikkinchisi)
+- **Maxfiylik:** bepul rejada Google yuborilgan matndan foydalanadi. AI bazadan faqat `ai` sxemasini ko'radi: mijoz ismi, telefoni, nasiya, tovar qarzi, oylik, davomat unda yo'q. Rahbar yozgan gapdagi bazadagi mijoz ismi va telefon raqamlari MIJOZ1, TELEFON1 ga almashtirilib yuboriladi. Tovar, narx, kelish narxi, sotuv, foyda, rasxod izohi va xodim ismlari yuboriladi
+- O'zgartirish: `ai_propose` bazada sinab ko'radi va ro'yxatni ko'rsatadi, rahbar "✅ Ha, bajar" bossagina `ai_confirm` bajaradi (hammasi yoki hech biri, taklif 1 soat amal qiladi)
+- Amallar: tovar narxi / soni / qo'shish / o'chirish, kirim, foizga narx o'zgartirish, naqd/karta/o'tkazma sotuv, vazvrat, rasxod, talon holati va narxi, dollar kursi, bekor qilish. Nasiya va yangi talon — dasturda
+- `manba/deploy/*.ts` ni yig'ish: `node manba/deploy/build.mjs`
