@@ -1,6 +1,7 @@
 // COMPMIR: dastur fayllarini qurilmada saqlaydi — internet bo'lmasa ham ochiladi (kompyuter, Android, iPhone).
 // Ma'lumotlar (ombor, sotuv, talonlar) bu yerda emas: ular dasturning o'zida (IndexedDB) saqlanadi.
 const C = 'compmir-v3';
+const VIDEOS = 'compmir-video-v1'; // sotuv qidiruvidagi tovar videolari (main.js: VID_CACHE)
 const FONTS = 'compmir-fonts-v1';
 const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
@@ -28,7 +29,7 @@ async function precache() {
 
 self.addEventListener('install', (e) => { e.waitUntil(precache().then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C && k !== FONTS).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+  caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C && k !== FONTS && k !== VIDEOS).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 
 // Yangi versiya chiqqanda eski ./assets/* fayllarini o'chirish (yangilari yuklangach)
 async function prune(html) {
