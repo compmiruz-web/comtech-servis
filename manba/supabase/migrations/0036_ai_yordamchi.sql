@@ -1,5 +1,7 @@
 -- 0036: Telegram botdagi AI yordamchi (faqat rahbar uchun)
---   ai_query   — faqat o'qish: rahbar huquqi (RLS) bilan bitta SELECT, tranzaksiya read-only
+--   ai sxemasi — AI ko'ra oladigan yagona ma'lumot. Mijoz ismi, telefoni, nasiya, tovar qarzi, oylik va davomat bu yerda YO'Q:
+--                AI (Google Gemini, bepul reja) yuborilgan matnni Google o'z mahsulotlari uchun ishlatadi
+--   ai_query   — faqat o'qish: ai_reader roli bilan ai sxemasidan bitta SELECT, tranzaksiya read-only
 --   ai_propose — AI taklif qilgan o'zgarishlarni tekshiradi (bazada sinab, qaytarib oladi), matnini bazadagi haqiqiy
 --                qiymatlardan tuzadi va "kutilmoqda" holatida saqlaydi. Hech narsa o'zgarmaydi.
 --   ai_confirm — rahbar "Ha" tugmasini bosganda bir marta bajaradi (hammasi yoki hech biri)
@@ -39,33 +41,67 @@ begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true);
 end $$;
 
--- Faqat o'qish. security INVOKER: rolni authenticated ga tushirish uchun shart.
+-- AI ko'radigan sxema
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'ai_reader') then create role ai_reader nologin noinherit; end if;
+end $$;
+grant ai_reader to authenticator;   -- PostgREST sessiyasi shu rolga o'ta olishi uchun
+create schema if not exists ai;
+revoke all on schema ai from public;
+grant usage on schema ai to ai_reader;
+
+create or replace function ai.tz_day(ts timestamptz) returns date language sql immutable as $$ select (ts at time zone 'Asia/Tashkent')::date $$;
+-- Erkin matndagi telefon raqamlarini yashirish
+create or replace function ai.hide(t text) returns text language sql immutable as $$ select regexp_replace(t, '\+?\d[\d\s()-]{5,}\d', '***', 'g') $$;
+
+create or replace view ai.products as select p.id, p.name, p.barcode, p.line, p.cond, p.qty,
+    coalesce(p.sell_uzs, public.price_uzs(p.sell_usd, s.rate)) as price_uzs, p.sell_uzs, p.sell_usd, c.cost_usd, p.min_qty, p.created_at, p.last_in
+  from public.products p cross join public.settings s left join public.product_costs c on c.product_id = p.id where s.id = 1;
+create or replace view ai.stock_moves as select m.id, m.created_at, m.product_id, m.delta, m.reason, p.name as user_name
+  from public.stock_moves m left join public.profiles p on p.id = m.user_id;
+create or replace view ai.sales as select s.id, s.no, s.created_at, s.pay, s.total_uzs, s.rate, p.name as seller
+  from public.sales s left join public.profiles p on p.id = s.user_id;
+create or replace view ai.sale_items as select i.id, i.sale_id, i.product_id, i.name, i.line, i.cond, i.qty, i.price_uzs, i.list_price_uzs, c.cost_usd, c.rate,
+    i.qty * (i.price_uzs - coalesce(c.cost_usd * c.rate, 0)) as profit_uzs
+  from public.sale_items i left join public.sale_item_costs c on c.item_id = i.id;
+create or replace view ai.sale_returns as select r.id, r.created_at, r.sale_id, r.item_id, r.qty, r.refund_uzs from public.sale_returns r;
+create or replace view ai.expenses as select e.id, e.created_at, e.cat, e.amount_uzs, case when e.cat <> 'oylik' then ai.hide(e.note) end as note from public.expenses e;
+create or replace view ai.repairs as select r.talon, r.created_at, r.device, r.model, ai.hide(r.problem) as problem, r.status, r.fee_uzs, p.name as master, r.done_at, r.refused_at, r.status_at
+  from public.repairs r left join public.profiles p on p.id = r.master_id;
+create or replace view ai.settings as select rate, rate_date from public.settings where id = 1;
+-- Tayyor jamlanma hisobotlar (faqat umumiy sonlar, ismsiz)
+create or replace function ai.day_summary(p_day date) returns jsonb language sql stable security definer set search_path = public as $$ select public.day_summary(p_day) $$;
+create or replace function ai.month_summary(p_month text) returns jsonb language sql stable security definer set search_path = public as $$ select public.month_summary(p_month) $$;
+create or replace function ai.analytics(p_from date, p_to date) returns jsonb language sql stable security definer set search_path = public as $$ select public.analytics(p_from, p_to) $$;
+revoke all on all tables in schema ai from public, anon, authenticated;
+revoke execute on all functions in schema ai from public, anon, authenticated;
+grant select on all tables in schema ai to ai_reader;
+grant execute on all functions in schema ai to ai_reader;
+
+-- Faqat o'qish. security INVOKER: rolni ai_reader ga tushirish uchun shart.
 create or replace function ai_query(p_user uuid, p_sql text) returns jsonb
-language plpgsql set search_path = public as $$
+language plpgsql set search_path = ai as $$
 declare v jsonb; s text := regexp_replace(trim(p_sql), ';\s*$', '');
 begin
   if s !~* '^\s*(select|with)\M' then raise exception 'Faqat SELECT mumkin'; end if;
   if s ~ ';' then raise exception 'Bitta so''rov yozing (nuqta-vergulsiz)'; end if;
-  if s ~* '(set_config|pg_sleep|current_setting|dblink|pg_read|lo_|\mvault\M|\mnet\M\s*\.|\mauth\M\s*\.|\mcron\M\s*\.|\mstorage\M\s*\.)' then raise exception 'Bu so''rovga ruxsat yo''q'; end if;
-  perform ai_as_owner(p_user);
-  perform set_config('role', 'authenticated', true);
+  if s ~* '(set_config|current_setting|pg_|dblink|lo_|information_schema|\mpublic\M|\mvault\M|\mnet\M\s*\.|\mauth\M\s*\.|\mcron\M\s*\.|\mstorage\M\s*\.|U&)' then raise exception 'Bu so''rovga ruxsat yo''q'; end if;
+  perform public.ai_as_owner(p_user);
+  perform set_config('role', 'ai_reader', true);
   perform set_config('transaction_read_only', 'on', true);
   execute 'select coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) from (select * from (' || s || E'\n) q limit 201) t' into v;
   return v;
 end $$;
 
+-- Bot rahbar yozgan gapdagi mijoz ismini Google'ga yuborishdan oldin yashirishi uchun: ism so'zlari va ism emas so'zlar
+create or replace function ai_name_words() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'names', (select coalesce(jsonb_agg(distinct n), '[]') from (select name n from clients union all select client_name from repairs union all select client_name from customer_debts) x where n is not null),
+    'other', (select coalesce(jsonb_agg(distinct n), '[]') from (select name n from products union all select name from profiles union all select device from repairs union all select model from repairs) x where n is not null)) $$;
+
 create or replace function ai_money(n numeric) returns text language sql immutable strict as $$
   select replace(to_char(round(n), 'FM999,999,999,999,990'), ',', ' ') || ' so''m' $$;
-create or replace function ai_phone(p text) returns text
-language plpgsql stable security definer set search_path = public as $$
-declare d text := regexp_replace(coalesce(p, ''), '\D', '', 'g'); v text;
-begin
-  if d = '' then return null; end if;
-  if length(d) < 9 then raise exception 'Telefon raqam to''liq emas: %', p; end if;
-  -- bazada shu raqam boshqa ko'rinishda yozilgan bo'lsa, o'shani ishlatamiz (mijoz ikkita bo'lib qolmasin)
-  select phone into v from clients where right(regexp_replace(phone, '\D', '', 'g'), 9) = right(d, 9) order by created_at limit 1;
-  return coalesce(v, '+998' || right(d, 9));
-end $$;
 create or replace function ai_line(p text) returns text
 language sql stable security definer set search_path = public as $$
   select coalesce((select nullif(company->'lines'->p->>'title', '') from settings where id = 1),
@@ -74,7 +110,7 @@ language sql stable security definer set search_path = public as $$
 -- Bitta amalning odam o'qiydigan matni: eski qiymat -> yangi qiymat (bazadan olinadi, AI matni emas)
 create or replace function ai_describe(a jsonb) returns text
 language plpgsql stable security definer set search_path = public as $$
-declare k text := a->>'type'; p products; c numeric; r repairs; d customer_debts; it jsonb; t text; v_rate numeric; v_sum numeric := 0; v_pr numeric; s sales; si sale_items; e expenses; x sale_returns; cp customer_payments; m stock_moves;
+declare k text := a->>'type'; p products; c numeric; r repairs; it jsonb; t text; v_rate numeric; v_sum numeric := 0; v_pr numeric; s sales; si sale_items; e expenses; x sale_returns; m stock_moves;
 begin
   select rate into v_rate from settings where id = 1;
   if k in ('product_update', 'stock_add', 'product_delete') then
@@ -113,28 +149,20 @@ begin
       v_sum := v_sum + v_pr * (it->>'qty')::int;
       t := t || E'\n   ' || p.name || ' × ' || (it->>'qty') || ' = ' || ai_money(v_pr * (it->>'qty')::int);
     end loop;
-    t := t || E'\n   Jami: ' || ai_money(v_sum) || coalesce(E'\n   Mijoz: ' || nullif(concat_ws(' ', a->>'client_name', a->>'client_phone'), ''), '')
-      || coalesce(E'\n   Oldindan to''lov: ' || ai_money((a->>'prepaid')::numeric), '') || coalesce(E'\n   Qaytarish muddati: ' || (a->>'due'), '');
+    t := t || E'\n   Jami: ' || ai_money(v_sum);
   elsif k = 'expense' then
     t := '💸 Rasxod: ' || ai_money((a->>'amount_uzs')::numeric) || ' · ' || (a->>'cat') || coalesce(' · ' || (select name from profiles where id = (a->>'to_user')::uuid), '')
       || coalesce(' · ' || nullif(a->>'note', ''), '') || coalesce(' · ' || (a->>'date'), '');
-  elsif k = 'repair_add' then
-    t := '🔧 Yangi talon: ' || concat_ws(' ', a->>'device', a->>'model') || E'\n   ' || concat_ws(' · ', a->>'client_name', ai_phone(a->>'client_phone')) || E'\n   ' || coalesce(a->>'problem', '')
-      || coalesce(E'\n   narxi: ' || ai_money((a->>'fee_uzs')::numeric), '') || coalesce(E'\n   usta: ' || (select name from profiles where id = (a->>'master_id')::uuid), '');
   elsif k = 'repair_update' then
     select * into r from repairs where talon = (a->>'talon')::int;
     if not found then raise exception '№% talon topilmadi', a->>'talon'; end if;
-    t := '🔧 №' || r.talon || ' · ' || concat_ws(' ', r.device, r.model) || ' · ' || r.client_name;
+    t := '🔧 №' || r.talon || ' · ' || concat_ws(' ', r.device, r.model);
     if a->>'status' is not null then t := t || E'\n   holati: ' || r.status || ' → ' || (a->>'status') || case when a->>'status' = 'tayyor' and r.status <> 'tayyor' then ' (mijozga xabar ketadi)' else '' end; end if;
     if a->>'fee_uzs' is not null then t := t || E'\n   narxi: ' || ai_money(r.fee_uzs) || ' → ' || ai_money((a->>'fee_uzs')::numeric); end if;
     if a->>'problem' is not null then t := t || E'\n   muammo: ' || (a->>'problem'); end if;
     if a->>'device' is not null then t := t || E'\n   qurilma: ' || (a->>'device'); end if;
     if a->>'model' is not null then t := t || E'\n   modeli: ' || (a->>'model'); end if;
     if a->>'master_id' is not null then t := t || E'\n   usta: ' || coalesce((select name from profiles where id = (a->>'master_id')::uuid), '?'); end if;
-  elsif k = 'debt_payment' then
-    select * into d from customer_debts where id = (a->>'debt_id')::uuid;
-    if not found then raise exception 'Nasiya topilmadi'; end if;
-    t := '🤝 Nasiya to''lovi: ' || d.client_name || ' · ' || ai_money((a->>'amount_uzs')::numeric) || ' (' || coalesce(a->>'pay', 'naqd') || E')\n   qarzi: ' || ai_money(d.amount_uzs - d.paid_uzs) || ' → ' || ai_money(d.amount_uzs - d.paid_uzs - (a->>'amount_uzs')::numeric);
   elsif k = 'rate_set' then
     t := '💱 Dollar kursi: ' || ai_money(v_rate) || ' → ' || ai_money((a->>'rate')::numeric);
   elsif k = 'return' then
@@ -148,11 +176,9 @@ begin
       when 'sale' then select * into s from sales where id = (a->>'id')::uuid; if not found then raise exception 'Sotuv topilmadi'; end if;
         t := t || 'sotuv №' || s.no || ' · ' || ai_money(s.total_uzs) || ' · ' || coalesce((select string_agg(name || ' × ' || qty, ', ') from sale_items where sale_id = s.id), '');
       when 'expense' then select * into e from expenses where id = (a->>'id')::uuid; if not found then raise exception 'Rasxod topilmadi'; end if;
-        t := t || 'rasxod · ' || ai_money(e.amount_uzs) || ' · ' || coalesce(nullif(e.note, ''), e.cat);
+        t := t || 'rasxod · ' || ai_money(e.amount_uzs) || ' · ' || e.cat || coalesce(' · ' || nullif(e.note, ''), '');
       when 'return' then select * into x from sale_returns where id = (a->>'id')::uuid; if not found then raise exception 'Vazvrat topilmadi'; end if;
         t := t || 'vazvrat · ' || ai_money(x.refund_uzs) || ' · ' || coalesce((select name from sale_items where id = x.item_id), '');
-      when 'payment' then select * into cp from customer_payments where id = (a->>'id')::uuid; if not found then raise exception 'To''lov topilmadi'; end if;
-        t := t || 'nasiya to''lovi · ' || ai_money(cp.amount_uzs) || ' · ' || coalesce((select client_name from customer_debts where id = cp.debt_id), '');
       when 'stock_move' then select * into m from stock_moves where id = (a->>'id')::bigint; if not found then raise exception 'Kirim topilmadi'; end if;
         t := t || m.reason || ' ' || m.delta || ' dona · ' || coalesce((select name from products where id = m.product_id), '');
       else raise exception 'Nimani bekor qilish noma''lum: %', a->>'what';
@@ -165,7 +191,7 @@ end $$;
 -- Bitta amalni bajarish (ai_as_owner chaqirilgan bo'lishi shart). p_dry: sinov — sotuv raqami sarflanmasin
 create or replace function ai_exec(a jsonb, p_dry boolean) returns text
 language plpgsql security definer set search_path = public as $$
-declare k text := a->>'type'; p products; v_id uuid; v_bar text; j jsonb; it jsonb; r repairs; d customer_debts; v_rate numeric; v_items jsonb := '[]'; v_list numeric; v_need int;
+declare k text := a->>'type'; p products; v_id uuid; v_bar text; j jsonb; it jsonb; r repairs; v_rate numeric; v_list numeric; v_need int;
 begin
   if not is_owner() then raise exception 'Faqat rahbar'; end if;
   select rate into v_rate from settings where id = 1;
@@ -203,7 +229,7 @@ begin
   elsif k = 'product_delete' then
     perform owner_product_delete((a->>'product_id')::uuid);
   elsif k = 'sale' then
-    if coalesce(a->>'pay', '') not in ('naqd', 'karta', 'otkazma', 'nasiya') then raise exception 'To''lov turi kerak: naqd, karta, otkazma yoki nasiya'; end if;
+    if coalesce(a->>'pay', '') not in ('naqd', 'karta', 'otkazma') then raise exception 'To''lov turi kerak: naqd, karta yoki otkazma (nasiya dasturda)'; end if;
     if jsonb_array_length(coalesce(a->'items', '[]')) = 0 then raise exception 'Sotuvda tovar yo''q'; end if;
     if p_dry then
       -- make_sale chek raqamini sarflaydi, shuning uchun sinovda faqat tekshiramiz
@@ -215,23 +241,16 @@ begin
         v_list := coalesce(p.sell_uzs, price_uzs(p.sell_usd, v_rate));
         if (it->>'price')::numeric > v_list then raise exception '%: narx asl narxdan (%) yuqori bo''lmasin — avval tovar narxini o''zgartiring', p.name, ai_money(v_list); end if;
       end loop;
-      if a->>'pay' = 'nasiya' and (coalesce(trim(a->>'client_name'), '') = '' or ai_phone(a->>'client_phone') is null) then raise exception 'Nasiya uchun mijozning ismi va telefoni kerak'; end if;
-      perform ai_phone(a->>'client_phone'); perform day_ts((a->>'date')::date);
+      perform day_ts((a->>'date')::date);
       return null;
     end if;
-    j := make_sale(a->'items', a->>'pay', ai_phone(a->>'client_phone'), (a->>'date')::date, nullif(a->>'client_name', ''), (a->>'due')::date, coalesce((a->>'prepaid')::numeric, 0), nullif(a->>'note', ''));
+    j := make_sale(a->'items', a->>'pay', null, (a->>'date')::date);
     return 'Sotuv №' || (j->>'no') || ' · ' || ai_money((j->>'total_uzs')::numeric);
   elsif k = 'expense' then
     if coalesce((a->>'amount_uzs')::numeric, 0) <= 0 then raise exception 'Rasxod summasi kerak'; end if;
     if a->>'cat' = 'oylik' and a->>'to_user' is null then raise exception 'Oylik kimga berilganini ko''rsating (to_user)'; end if;
     insert into expenses (created_at, user_id, cat, amount_uzs, note, to_user)
     values (day_ts((a->>'date')::date), auth.uid(), a->>'cat', (a->>'amount_uzs')::numeric, nullif(a->>'note', ''), (a->>'to_user')::uuid);
-  elsif k = 'repair_add' then
-    if coalesce(trim(a->>'client_name'), '') = '' or ai_phone(a->>'client_phone') is null or coalesce(trim(a->>'device'), '') = '' or coalesce(trim(a->>'problem'), '') = '' then
-      raise exception 'Talon uchun mijoz ismi, telefoni, qurilma va muammo kerak'; end if;
-    r := intake_repair(jsonb_strip_nulls(jsonb_build_object('phone', ai_phone(a->>'client_phone'), 'name', a->>'client_name', 'device', a->>'device', 'model', a->>'model', 'serial', a->>'serial',
-      'problem', a->>'problem', 'accessories', a->>'accessories', 'fee_uzs', a->>'fee_uzs', 'master_id', a->>'master_id')));
-    return 'Talon №' || r.talon;
   elsif k = 'repair_update' then
     select * into r from repairs where talon = (a->>'talon')::int for update;
     if not found then raise exception '№% talon topilmadi', a->>'talon'; end if;
@@ -242,11 +261,6 @@ begin
       ask_msg_id = case when a->>'status' is not null then null else ask_msg_id end,
       notified_at = case when a->>'status' = 'tayyor' and status <> 'tayyor' then null else notified_at end
     where talon = r.talon;
-  elsif k = 'debt_payment' then
-    select * into d from customer_debts where id = (a->>'debt_id')::uuid for update;
-    if not found then raise exception 'Nasiya topilmadi'; end if;
-    if (a->>'amount_uzs')::numeric > d.amount_uzs - d.paid_uzs then raise exception 'To''lov qarzdan ko''p: qolgan qarz %', ai_money(d.amount_uzs - d.paid_uzs); end if;
-    insert into customer_payments (debt_id, amount_uzs, pay, user_id, note) values (d.id, (a->>'amount_uzs')::numeric, coalesce(a->>'pay', 'naqd'), auth.uid(), nullif(a->>'note', ''));
   elsif k = 'rate_set' then
     if (a->>'rate')::numeric not between 1000 and 100000 then raise exception 'Kurs noto''g''ri: %', a->>'rate'; end if;
     update settings set rate = (a->>'rate')::numeric, rate_date = tz_day(now()) where id = 1;
@@ -257,7 +271,6 @@ begin
       when 'sale' then perform sale_cancel((a->>'id')::uuid, a->>'reason');
       when 'expense' then perform expense_cancel((a->>'id')::uuid, a->>'reason');
       when 'return' then perform return_cancel((a->>'id')::uuid, a->>'reason');
-      when 'payment' then perform cpay_cancel((a->>'id')::uuid, a->>'reason');
       when 'stock_move' then perform move_cancel((a->>'id')::bigint, a->>'reason');
       else raise exception 'Nimani bekor qilish noma''lum';
     end case;
@@ -333,6 +346,6 @@ begin
   return jsonb_build_object('ok', true, 'preview', v.preview, 'result', v_res);
 end $$;
 
-revoke execute on function ai_as_owner(uuid), ai_query(uuid, text), ai_money(numeric), ai_phone(text), ai_line(text), ai_describe(jsonb),
+revoke execute on function ai_as_owner(uuid), ai_query(uuid, text), ai_money(numeric), ai_name_words(), ai_line(text), ai_describe(jsonb),
   ai_exec(jsonb, boolean), ai_propose(uuid, bigint, jsonb), ai_confirm(bigint, uuid, boolean) from public, anon, authenticated;
-grant execute on function ai_as_owner(uuid), ai_query(uuid, text), ai_propose(uuid, bigint, jsonb), ai_confirm(bigint, uuid, boolean) to service_role;
+grant execute on function ai_as_owner(uuid), ai_query(uuid, text), ai_name_words(), ai_propose(uuid, bigint, jsonb), ai_confirm(bigint, uuid, boolean) to service_role;

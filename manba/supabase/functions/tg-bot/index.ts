@@ -653,10 +653,10 @@ Deno.serve(async (req) => {
       else if (text === '📊 Bugun' || /^\/(bugun|hisobot)/i.test(text)) {
         if (w.owner) await todayReport(db, chat); else await tg('sendMessage', { chat_id: chat, text: "Kunlik hisobot faqat rahbarga ko'rinadi." });
       } else if (w.owner && w.id && /^\/ai(@\w+)?(\s|$)/i.test(text) && (!aiOn() || !text.replace(/^\/ai\S*\s*/i, ''))) {
-        await tg('sendMessage', { chat_id: chat, text: aiOn() ? "🤖 Oddiy gap bilan yozing, masalan: bugun qancha sotuv bo'ldi?" : "🤖 AI yordamchi hali yoqilmagan: Supabase sirlariga ANTHROPIC_API_KEY kiritilmagan." });
-      } else if (w.owner && w.id && aiOn() && (/^\/ai\s/i.test(text) || await aiAsked(db, chat) || !/^[\d\s+()№#-]{1,20}$/.test(text) && !await plainProduct(db, text))) {
+        await tg('sendMessage', { chat_id: chat, text: aiOn() ? "🤖 Oddiy gap bilan yozing, masalan: bugun qancha sotuv bo'ldi?" : "🤖 AI yordamchi hali yoqilmagan: Supabase sirlariga GEMINI_API_KEY kiritilmagan." });
+      } else if (w.owner && w.id && aiOn() && (/^\/ai\s/i.test(text) || d.length < 9 && await aiAsked(db, chat) || !/^[\d\s+()№#-]{1,20}$/.test(text) && !await plainProduct(db, text))) {
         // AI yordamchi: javob bir necha soniya oladi — Telegram kutib qolmasligi uchun fonda ishlaydi
-        const job = aiHandle(db, chat, w as any, text.replace(/^\/ai\S*\s+/i, ''), (q) => aiProducts(db, q));
+        const job = aiHandle(db, chat, w as any, text.replace(/^\/ai\S*\s+/i, ''), (q) => aiProducts(db, q), nmNorm);
         const rt = (globalThis as any).EdgeRuntime;
         if (rt?.waitUntil) rt.waitUntil(job); else await job;
       } else if (/^[\d\s+()№#-]{1,20}$/.test(text) && d.length) {
