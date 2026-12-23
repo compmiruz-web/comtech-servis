@@ -105,7 +105,7 @@ async function staffHello(db: Db, s: any, chat: number, w: any) {
     `👋 ${w.name}, xodim rejimi\n\n` +
     `📱 "Dasturni ochish" (yoki pastdagi COMPMIR tugmasi) — butun dastur shu yerda, Telegram ichida ochiladi: sotuv, ombor, kirim, talonlar, rasxod, nasiya, hisobot — hammasi o'z ruxsatlaringiz bilan. Birinchi marta login va parolingiz bilan kirasiz.\n\n` +
     `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? '\n• 📊 Bugun — kunlik hisobot' : ''}` +
-    (w.owner && w.id && aiOn() ? `\n\n🤖 AI yordamchi: oddiy gap bilan yozing, masalan:\n• Bugun qancha sotuv bo'ldi?\n• Asus zaryadnik narxini 150 ming qil\n• Omborga 10 ta sata kabel qo'sh\nO'zgarishdan oldin sizdan "Ha / Yo'q" so'raydi.` : '') });
+    (w.owner && w.id && aiOn() ? `\n\n🤖 AI yordamchi: oddiy gap bilan yozing, masalan:\n• Bugun qancha sotuv bo'ldi?\n• Asus zaryadnik narxini 150 ming qil\n• Omborga 10 ta sata kabel qo'sh\n• 1250-talon egasiga yoz: ertaga tayyor bo'ladi\nO'zgarishdan oldin sizdan "Ha / Yo'q" so'raydi.` : '') });
 }
 
 // Nom bo'yicha o'xshash qidiruv (dasturdagi kirim tavsiyasi bilan bir xil mantiq)
