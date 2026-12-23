@@ -143,6 +143,150 @@ export async function attDM(db: any, w: any, day: string, a: any) {
   await tg('sendMessage', { chat_id: w.tg_id, text: lines.join('\n') }).catch(() => {});
 }
 
+// "👥 Mijozlar" bo'limi (faqat rahbar): mijozlarning Telegram profillari ro'yxati (tg_contacts).
+// Qo'shish: "➕ Mijoz qo'shish" (Telegram ro'yxatidan tanlash), mijoz xabarini botga uzatish, kontakt yoki @username yuborish.
+
+export const MJ_LIST = '👥 Mijozlar', MJ_ADD = "➕ Mijoz qo'shish";
+/** Telegramning o'z tanlash oynasini ochadigan tugma (bir martada 10 tagacha) */
+export const mjAddButton = { text: MJ_ADD, request_users: { request_id: 1, user_is_bot: false, max_quantity: 10, request_name: true, request_username: true } };
+const MJ_PAGE = 10;
+const MJ_FIND = '🔎 Mijoz ismi, @username yoki telefonini yozing';
+
+export type Contact = { id: number; tg_id: number | null; username: string | null; name: string; phone: string | null; note: string | null };
+type NewContact = { tg_id?: number | null; username?: string | null; name?: string; phone?: string | null };
+const mjMust = ({ data, error }: any) => { if (error) throw error; return data; };
+export const fullPhone = (p: unknown) => {
+  const d = String(p || '').replace(/\D/g, '');
+  return d.length === 9 ? `+998${d}` : d.length >= 10 && d.length <= 15 ? `+${d}` : null;
+};
+/** Chatni ochadigan havola: username ishonchliroq, bo'lmasa telefon */
+export const chatUrl = (c: { username?: string | null; phone?: string | null }, q = '') =>
+  c.username ? `https://t.me/${c.username}${q}` : c.phone ? `https://t.me/${c.phone}${q}` : null;
+
+/** Bor bo'lsa yetishmagan maydonlarini to'ldiradi, bo'lmasa qo'shadi */
+export async function saveContact(db: any, n: NewContact, by: string | null, retry = true): Promise<{ c: Contact; isNew: boolean }> {
+  const username = n.username?.replace(/^@/, '') || null, phone = fullPhone(n.phone), T = () => db.from('tg_contacts');
+  const byId = n.tg_id ? mjMust(await T().select('*').eq('tg_id', n.tg_id).maybeSingle()) : null;
+  // username egasi o'zgargan bo'lishi mumkin: ID boshqa bo'lsa, bu boshqa odam
+  const byName = username ? mjMust(await T().select('*').ilike('username', username.replace(/_/g, '\\_')).maybeSingle()) : null;
+  if (byName && n.tg_id && byName.tg_id && Number(byName.tg_id) !== Number(n.tg_id)) mjMust(await T().update({ username: null }).eq('id', byName.id));
+  const sameName = byName && (!n.tg_id || !byName.tg_id || Number(byName.tg_id) === Number(n.tg_id)) ? byName : null;
+  const byPhone = phone && !byId && !sameName ? (mjMust(await T().select('*').eq('phone', phone).limit(5)) as Contact[]).find((x) => !x.tg_id || !n.tg_id) : null;
+  const old = byId || sameName || byPhone;
+  if (old) {
+    const up: Record<string, unknown> = {};
+    if (n.tg_id && !old.tg_id) up.tg_id = n.tg_id;
+    if (username && username !== old.username && (!sameName || sameName.id === old.id)) up.username = username;
+    if (phone && !old.phone) up.phone = phone;
+    if (n.name && old.name.startsWith('@')) up.name = n.name;
+    return { c: Object.keys(up).length ? mjMust(await T().update(up).eq('id', old.id).select().single()) : old, isNew: false };
+  }
+  const ins = await T().insert({ tg_id: n.tg_id || null, username, phone, name: n.name || (username ? `@${username}` : phone || 'Mijoz'), added_by: by }).select().single();
+  if (ins.error?.code === '23505' && retry) return saveContact(db, n, by, false);   // bir vaqtda kelgan ikki xabar (masalan, uzatilgan albom)
+  return { c: mjMust(ins), isNew: true };
+}
+const tgName = (u: any) => [u?.first_name, u?.last_name].filter(Boolean).join(' ').trim();
+const mjLabel = (c: Contact) => [c.name, c.username && c.name !== `@${c.username}` ? `@${c.username}` : '', c.phone && c.name !== c.phone ? c.phone : ''].filter(Boolean).join(' · ');
+
+async function mjList(db: any, page: number) {
+  const { data, count, error } = await db.from('tg_contacts').select('*', { count: 'exact' }).order('id', { ascending: false }).range(page * MJ_PAGE, page * MJ_PAGE + MJ_PAGE - 1);
+  if (error) throw error;
+  const pages = Math.max(1, Math.ceil((count || 0) / MJ_PAGE));
+  const nav = [...(page > 0 ? [{ text: '⬅️', callback_data: `mj:p:${page - 1}` }] : []), { text: '🔎 Qidirish', callback_data: 'mj:s:0' }, ...(page + 1 < pages ? [{ text: '➡️', callback_data: `mj:p:${page + 1}` }] : [])];
+  return {
+    text: `👥 Mijozlar: ${count || 0} ta${pages > 1 ? ` · ${page + 1}/${pages}-bet` : ''}\n\nQo'shish: pastdagi "${MJ_ADD}" tugmasi bilan Telegram ro'yxatingizdan tanlang (10 tagacha), yoki mijoz xabarini, kontaktini yoxud @username'ini shu yerga yuboring.`,
+    reply_markup: { inline_keyboard: [...((data || []) as Contact[]).map((c) => [{ text: mjLabel(c).slice(0, 60), callback_data: `mj:c:${c.id}` }]), ...(count ? [nav] : [])] },
+  };
+}
+
+async function mjCard(db: any, c: Contact) {
+  const lines = [`👤 ${c.name}`];
+  if (c.username) lines.push(`@${c.username}`);
+  lines.push(`📞 ${c.phone || 'telefoni yozilmagan'}`);
+  if (c.phone?.startsWith('+998')) {
+    const k = phoneKey(c.phone);
+    const rs = mjMust(await db.from('repairs').select('talon,device,model,status').or(`client_phone.like.*${k},client_phone2.like.*${k}`).order('talon', { ascending: false }).limit(3));
+    for (const r of rs) lines.push(`🔧 №${r.talon} · ${[r.device, r.model].filter(Boolean).join(' ')}${r.status === 'berildi' ? ' · topshirilgan' : ''}`);
+  }
+  if (c.note) lines.push(`📝 ${c.note}`);
+  const url = chatUrl(c);
+  const open = [...(url ? [{ text: '✉️ Chatni ochish', url }] : []), ...(c.tg_id && !c.username ? [{ text: '👤 Profil', url: `tg://user?id=${c.tg_id}` }] : [])];
+  return { text: lines.join('\n'), open, rest: [[{ text: '📝 Telefon yoki izoh', callback_data: `mj:e:${c.id}` }], [{ text: "🗑 O'chirish", callback_data: `mj:d:${c.id}` }, { text: "👥 Ro'yxat", callback_data: 'mj:p:0' }]] };
+}
+async function mjSendCard(db: any, chat: number, c: Contact, head = '') {
+  const k = await mjCard(db, c), text = head + k.text;
+  try { await tg('sendMessage', { chat_id: chat, text, reply_markup: { inline_keyboard: [...(k.open.length ? [k.open] : []), ...k.rest] } }); }
+  catch (e) {   // mijoz profilini havola qilishni taqiqlagan bo'lsa, Telegram "Profil" tugmasini rad etadi
+    console.error('mijoz card', e);
+    const open = k.open.filter((b) => !b.url.startsWith('tg://'));
+    await tg('sendMessage', { chat_id: chat, text: text + (open.length ? '' : "\n\nBu mijoz profilini yashirgan. Chat ochilishi uchun telefonini yoki @username'ini qo'shing."), reply_markup: { inline_keyboard: [...(open.length ? [open] : []), ...k.rest] } });
+  }
+}
+
+export async function mjSearch(db: any, chat: number, q: string, norm: (s: string) => string) {
+  const all: Contact[] = [];
+  for (let i = 0; ; i += 1000) { const p = mjMust(await db.from('tg_contacts').select('*').order('id', { ascending: false }).range(i, i + 999)); all.push(...p); if (p.length < 1000) break; }
+  const d = q.replace(/\D/g, ''), want = norm(q).split(' ').filter(Boolean);
+  const hit = all.filter((c) => d.length >= 4 && (c.phone || '').includes(d) || want.length > 0 && want.every((w) => norm(`${c.name} ${c.username || ''} ${c.note || ''}`).includes(w)));
+  if (!hit.length) return tg('sendMessage', { chat_id: chat, text: `"${q}" — Mijozlar ro'yxatida topilmadi.` });
+  if (hit.length === 1) return mjSendCard(db, chat, hit[0]);
+  return tg('sendMessage', { chat_id: chat, text: `🔎 "${q}" — ${hit.length} ta topildi${hit.length > 20 ? ', oxirgi 20 tasi' : ''}:`, reply_markup: { inline_keyboard: hit.slice(0, 20).map((c) => [{ text: mjLabel(c).slice(0, 60), callback_data: `mj:c:${c.id}` }]) } });
+}
+
+/** Shu xabar "Mijozlar" bo'limiga tegishlimi? (rahbarligini chaqiruvchi tekshiradi) */
+export const mjWants = (m: any) => m.chat?.type === 'private' && (!!m.users_shared || !!m.contact && m.contact.user_id !== m.from?.id || ['user', 'hidden_user'].includes(m.forward_origin?.type)
+  || /^(👥 Mijozlar$|\/mijoz)/i.test(m.text || '') || /^@[a-z]\w{3,31}$|^(https?:\/\/)?t\.me\/[a-z]\w{3,31}$/i.test((m.text || '').trim())
+  || !!m.reply_to_message?.from?.is_bot && (/^📝 Mijoz #\d+/.test(m.reply_to_message.text || '') || (m.reply_to_message.text || '') === MJ_FIND));
+
+export async function mjMessage(db: any, m: any, by: string | null, norm: (s: string) => string) {
+  const chat = m.chat.id, text = (m.text || '').trim(), say = (t: string) => tg('sendMessage', { chat_id: chat, text: t });
+  if (m.users_shared) {
+    const res: { c: Contact; isNew: boolean }[] = [];
+    for (const u of m.users_shared.users || []) res.push(await saveContact(db, { tg_id: u.user_id, username: u.username, name: tgName(u) }, by));
+    if (res.length === 1) return mjSendCard(db, chat, res[0].c, res[0].isNew ? "✅ Qo'shildi\n\n" : "ℹ️ Ro'yxatda bor\n\n");
+    const n = res.filter((r) => r.isNew).length;
+    return tg('sendMessage', { chat_id: chat, text: `✅ ${n} ta mijoz qo'shildi${n < res.length ? `, ${res.length - n} tasi oldin bor edi` : ''}`, reply_markup: { inline_keyboard: res.map(({ c }) => [{ text: mjLabel(c).slice(0, 60), callback_data: `mj:c:${c.id}` }]) } });
+  }
+  const one = async (n: NewContact) => { const r = await saveContact(db, n, by); return mjSendCard(db, chat, r.c, r.isNew ? "✅ Qo'shildi\n\n" : "ℹ️ Ro'yxatda bor\n\n"); };
+  if (m.contact) return one({ tg_id: m.contact.user_id, name: tgName(m.contact), phone: m.contact.phone_number });
+  if (m.forward_origin?.type === 'hidden_user') return say(`${m.forward_origin.sender_user_name || 'Bu odam'} uzatilgan xabarda profilini yashirgan. Uni "${MJ_ADD}" tugmasi bilan tanlang.`);
+  if (m.forward_origin?.type === 'user') {
+    const u = m.forward_origin.sender_user;
+    return u.is_bot ? say('Bu bot xabari, mijoz emas.') : one({ tg_id: u.id, username: u.username, name: tgName(u) });
+  }
+  const ask = m.reply_to_message?.text || '', id = Number((ask.match(/^📝 Mijoz #(\d+)/) || [])[1]);
+  if (id) {
+    const phone = /^[+\d\s()-]+$/.test(text) ? fullPhone(text) : null, user = /^@[a-z]\w{3,31}$/i.test(text) ? text.slice(1) : null;
+    if (!text || /^[+\d\s()-]+$/.test(text) && !phone && text !== '-') return say("Telefonni to'liq yozing, masalan: 90 123 45 67");
+    const { data: c, error } = await db.from('tg_contacts').update(phone ? { phone } : user ? { username: user } : { note: text === '-' ? null : text.slice(0, 500) }).eq('id', id).select().maybeSingle();
+    if (error?.code === '23505') return say(`@${user} boshqa mijozga yozilgan.`);
+    if (error) throw error;
+    return c ? mjSendCard(db, chat, c, '✅ Saqlandi\n\n') : say("Bu mijoz ro'yxatdan o'chirilgan.");
+  }
+  if (ask === MJ_FIND) return text ? mjSearch(db, chat, text, norm) : say('Ism yoki telefon yozing.');
+  const find = text.match(/^\/mijoz(?:lar)?(?:@\w+)?\s+(.+)$/is);
+  if (find) return mjSearch(db, chat, find[1], norm);
+  const user = text.match(/^(?:@|(?:https?:\/\/)?t\.me\/)([a-z]\w{3,31})$/i);
+  if (user) return one({ username: user[1] });
+  return tg('sendMessage', { chat_id: chat, ...await mjList(db, 0) });
+}
+
+/** Tugmalar: mj:p:<bet> mj:c:<id> mj:e:<id> mj:d:<id> mj:dd:<id> mj:s:0 */
+export async function mjButton(db: any, cq: any, owner: boolean) {
+  const [, act, idS] = String(cq.data).split(':'), id = Number(idS), chat = cq.message?.chat?.id, message_id = cq.message?.message_id;
+  const ans = (text = '') => tg('answerCallbackQuery', { callback_query_id: cq.id, text, show_alert: !!text }).catch(() => {});
+  if (!owner) return ans("Mijozlar bo'limi faqat rahbar uchun");
+  if (act === 'p') { await ans(); return tg('editMessageText', { chat_id: chat, message_id, ...await mjList(db, id) }).catch(async () => tg('sendMessage', { chat_id: chat, ...await mjList(db, id) })); }
+  if (act === 's') { await ans(); return tg('sendMessage', { chat_id: chat, text: MJ_FIND, reply_markup: { force_reply: true, input_field_placeholder: 'Ism yoki telefon' } }); }
+  const c = mjMust(await db.from('tg_contacts').select('*').eq('id', id).maybeSingle()) as Contact | null;
+  if (!c) return ans("Bu mijoz ro'yxatdan o'chirilgan");
+  await ans();
+  if (act === 'c') return mjSendCard(db, chat, c);
+  if (act === 'e') return tg('sendMessage', { chat_id: chat, text: `📝 Mijoz #${c.id} (${c.name}): telefonini, @username'ini yoki izoh yozing. Izohni o'chirish uchun "-" yozing.`, reply_markup: { force_reply: true, input_field_placeholder: 'Telefon yoki izoh' } });
+  if (act === 'd') return tg('sendMessage', { chat_id: chat, text: `🗑 ${c.name} ro'yxatdan o'chirilsinmi?`, reply_markup: { inline_keyboard: [[{ text: "Ha, o'chirish", callback_data: `mj:dd:${c.id}` }, { text: "Yo'q", callback_data: `mj:c:${c.id}` }]] } });
+  if (act === 'dd') { mjMust(await db.from('tg_contacts').delete().eq('id', c.id)); return tg('editMessageText', { chat_id: chat, message_id, text: `🗑 ${c.name} ro'yxatdan o'chirildi.` }); }
+}
+
 // AI yordamchi: rahbar botga oddiy gap bilan yozadi, Google Gemini tushunib bazadan javob beradi yoki o'zgarish taklif qiladi.
 // Har qanday o'zgarish faqat rahbar "✅ Ha, bajar" tugmasini bosgandan keyin bajariladi (bazadagi ai_confirm).
 // Kalit: Supabase → Edge Functions → Secrets → GEMINI_API_KEY. Kalit bo'lmasa bot avvalgidek ishlayveradi.
@@ -235,7 +379,7 @@ Sanalar YYYY-MM-DD, aytilmasa berma.`,
       rate: nnum(), what: { type: 'string', enum: ['sale', 'expense', 'return', 'stock_move'] }, id: nstr(),
     } } } } } },
   { type: 'function', name: 'write_client', description: "Bitta mijozga xabar matnini tayyorlaydi. Rahbarga matn va mijozning Telegram chatini ochadigan tugma ko'rsatiladi, o'zi yuborilmaydi. talon, phone yoki name dan bittasini ber.",
-    parameters: { type: 'object', required: ['text'], properties: { talon: { type: 'integer' }, phone: nstr('Telefon yoki uning belgisi (TELEFON1)'), name: nstr('Mijoz ismi yoki uning belgisi (MIJOZ1)'), text: nstr("Xabar matni, ism o'rniga {ism}") } } },
+    parameters: { type: 'object', required: ['text'], properties: { talon: { type: 'integer' }, phone: nstr('Telefon yoki uning belgisi (TELEFON1)'), name: nstr('Mijoz ismi, @username yoki uning belgisi (MIJOZ1)'), text: nstr("Xabar matni, ism o'rniga {ism}") } } },
 ];
 
 const aiSay = async (chat: number, text: string, extra: Record<string, unknown> = {}) => {
@@ -278,6 +422,7 @@ export function aiMasker(words: { names: string[]; other: string[] }, norm: Norm
     return m;
   };
   const hide = (t: string) => t
+    .replace(/(?<![\w.])@[a-z]\w{3,31}/gi, (u) => put('MIJOZ', u.toLowerCase(), u))
     .replace(AI_PHONE, (p) => { const d = p.replace(/\D/g, ''); return /^\d{4,}0{5}$/.test(d) ? p : put('TELEFON', d.slice(-9), p.trim()); })   // 150000000 — pul
     .replace(/[\p{L}ʻʼ‘’'`]{3,}/gu, (w) => {
       const full = norm(w).replace(/ /g, '');
@@ -412,7 +557,7 @@ async function aiTool(db: any, chat: number, uid: string, name: string, input: a
     if (name === 'write_client') {
       const text = String(input?.text || '').trim();
       if (!text || text.length > 1000) return { text: 'Matn 1-1000 belgi bo\'lsin', error: true };
-      const to = (await findClients(db, input, norm)).filter((c) => phoneKey(c.phone).length === 9);
+      const to = (await findClients(db, input, norm)).filter((c) => phoneKey(c.phone).length === 9 || c.username);
       if (!to.length) return { text: "Bunday mijoz yoki uning telefoni topilmadi. Rahbardan talon raqami yoki telefonini so'ra.", error: true };
       if (to.length > MAX_CLIENTS) return { text: `Bu ismli ${to.length} ta mijoz bor. Rahbardan talon raqami yoki telefonini so'ra.`, error: true };
       letters.push({ text, to });
@@ -426,11 +571,22 @@ async function aiTool(db: any, chat: number, uid: string, name: string, input: a
 }
 
 // ===== Mijozga xabar: rahbar o'z akkauntidan yuboradi. Ism va telefon shu yerda qo'yiladi, AI ga qaytmaydi =====
-type Client = { name: string; phone: string };
+type Client = { name: string; phone: string; username?: string | null };
 type Letter = { text: string; to: Client[] };
 const MAX_CLIENTS = 6;
 async function findClients(db: any, q: { talon?: number; phone?: string; name?: string }, norm: Norm): Promise<Client[]> {
   const must = ({ data, error }: any) => { if (error) throw error; return data || []; };
+  const every = async (table: string, cols: string, by: string) => {   // PostgREST bir martada 1000 qator beradi
+    const all: any[] = [];
+    for (let i = 0; ; i += 1000) { const p = must(await db.from(table).select(cols).order(by).range(i, i + 999)); all.push(...p); if (p.length < 1000) return all; }
+  };
+  // "Mijozlar" bo'limida username bo'lsa, chat telefon orqali emas, username orqali ochiladi (ishonchliroq)
+  const contacts: Contact[] = await every('tg_contacts', '*', 'id');
+  const byKey = new Map(contacts.filter((c) => c.phone && c.username).map((c) => [phoneKey(c.phone!), c.username]));
+  const found = await pickClients();
+  return found.map((c) => ({ ...c, username: c.username || byKey.get(phoneKey(c.phone)) || null }));
+
+  async function pickClients(): Promise<Client[]> {
   if (q.talon) return must(await db.from('repairs').select('client_name,client_phone').eq('talon', q.talon)).map((r: any) => ({ name: r.client_name || '', phone: r.client_phone || '' }));
   if (q.phone) {
     const key = phoneKey(q.phone); if (key.length !== 9) return [];
@@ -438,28 +594,25 @@ async function findClients(db: any, q: { talon?: number; phone?: string; name?: 
     return [{ name: c?.name || '', phone: key }];
   }
   const want = norm(q.name || '').split(' ').filter(Boolean); if (!want.length) return [];
-  const all: Client[] = [];
-  for (let i = 0; ; i += 1000) {   // PostgREST bir martada 1000 qator beradi
-    const page = must(await db.from('clients').select('name,phone').order('phone').range(i, i + 999));
-    all.push(...page); if (page.length < 1000) break;
-  }
+  const all: Client[] = [...contacts.map((c) => ({ name: c.name, phone: c.phone || '', username: c.username })), ...await every('clients', 'name,phone', 'phone')];
   all.push(...must(await db.from('customer_debts').select('client_name,client_phone').eq('closed', false)).map((d: any) => ({ name: d.client_name || '', phone: d.client_phone || '' })));
   const seen = new Set<string>();
   return all.filter((c) => {
-    const have = norm(c.name || '').split(' '), key = phoneKey(c.phone);
+    const have = norm(`${c.name || ''} ${c.username || ''}`).split(' '), key = phoneKey(c.phone) || `@${c.username}`;
     if (!want.every((w) => have.includes(w)) || seen.has(key)) return false;
     seen.add(key); return true;
   });
+  }
 }
 /** Ism o'rnida telefon turgan yoki ism yo'q bo'lsa, {ism} vergul-bo'shlig'i bilan olib tashlanadi */
 export const letterText = (t: string, name: string) => /\p{L}/u.test(name) ? t.replaceAll('{ism}', name.trim()) : t.replace(/,?[ \t]*\{ism\}/g, '').trim();
 async function sendLetter(chat: number, l: Letter) {
   for (const c of l.to) {
-    const phone = `+998${phoneKey(c.phone)}`, text = letterText(l.text, c.name), q = encodeURIComponent(text);
-    const head = `✉️ ${[/\p{L}/u.test(c.name) && c.name.trim(), phone].filter(Boolean).join(' · ')}\n\n`;
+    const phone = phoneKey(c.phone).length === 9 ? `+998${phoneKey(c.phone)}` : null, text = letterText(l.text, c.name), q = encodeURIComponent(text);
+    const head = `✉️ ${[/\p{L}/u.test(c.name) && c.name.trim(), c.username && `@${c.username}`, phone].filter(Boolean).join(' · ')}\n\n`;
     const body = { chat_id: chat, text: `${head}${text}\n\nTugma chatni ochadi, matn tayyor turadi. Chat ochilmasa, mijoz Telegramda yo'q yoki raqamini yashirgan: matnni bosib nusxalang va SMS qiling.`, entities: [{ type: 'pre', offset: head.length, length: text.length }] };
     // Juda uzun havolani Telegram qabul qilmaydi: unda chat matnsiz ochiladi, matn nusxalanadi
-    const url = `https://t.me/${phone}${q.length <= 1500 ? `?text=${q}` : ''}`;
+    const url = chatUrl({ username: c.username, phone }, q.length <= 1500 ? `?text=${q}` : '');
     await tg('sendMessage', { ...body, reply_markup: { inline_keyboard: [[{ text: '✉️ Chatni ochish', url }]] } });
   }
 }
@@ -580,7 +733,7 @@ async function staffOf(db: Db, s: any, uid: unknown) {
 }
 function staffMenu(s: any, w: any) {
   const rows: any[] = [[{ text: '📱 Dasturni ochish', web_app: { url: appUrl(s) } }], [{ text: '📦 Ombor' }, { text: '⛔ Tugaganlar' }], [{ text: '🔧 Talonlar' }]];
-  if (w.owner) rows[2].push({ text: '📊 Bugun' });
+  if (w.owner) { rows[2].push({ text: '📊 Bugun' }); rows.push([{ text: MJ_LIST }, mjAddButton]); }
   return { keyboard: rows, resize_keyboard: true, is_persistent: true };
 }
 async function staffHello(db: Db, s: any, chat: number, w: any) {
@@ -589,7 +742,7 @@ async function staffHello(db: Db, s: any, chat: number, w: any) {
   await tg('sendMessage', { chat_id: chat, reply_markup: staffMenu(s, w), text:
     `👋 ${w.name}, xodim rejimi\n\n` +
     `📱 "Dasturni ochish" (yoki pastdagi COMPMIR tugmasi) — butun dastur shu yerda, Telegram ichida ochiladi: sotuv, ombor, kirim, talonlar, rasxod, nasiya, hisobot — hammasi o'z ruxsatlaringiz bilan. Birinchi marta login va parolingiz bilan kirasiz.\n\n` +
-    `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? '\n• 📊 Bugun — kunlik hisobot' : ''}` +
+    `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? "\n• 📊 Bugun — kunlik hisobot\n• 👥 Mijozlar — mijozlarning Telegram profillari, ➕ bilan qo'shasiz" : ''}` +
     (w.owner && w.id && aiOn() ? `\n\n🤖 AI yordamchi: oddiy gap bilan yozing, masalan:\n• Bugun qancha sotuv bo'ldi?\n• Asus zaryadnik narxini 150 ming qil\n• Omborga 10 ta sata kabel qo'sh\n• 1250-talon egasiga yoz: ertaga tayyor bo'ladi\nO'zgarishdan oldin sizdan "Ha / Yo'q" so'raydi.` : '') });
 }
 
@@ -848,6 +1001,14 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
+  // "Mijozlar" bo'limi tugmalari: mj:<amal>:<id> — faqat rahbar
+  if (u.callback_query && String(u.callback_query.data || '').startsWith('mj:')) {
+    const cq = u.callback_query;
+    try { await mjButton(db, cq, !!(await staffOf(db, await settings(db), cq.from?.id))?.owner); }
+    catch (e) { console.error(e); await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "Xatolik, keyinroq urinib ko'ring" }).catch(() => {}); }
+    return json({ ok: true });
+  }
+
   // Tugma bosildi: "Olib ketaman" / "Qo'ng'iroq qiling"
   // Rahbar rejimi tugmalari: ad:<holat|fee>:<talon>
   if (u.callback_query && String(u.callback_query.data || '').startsWith('ad:')) {
@@ -1036,6 +1197,14 @@ Deno.serve(async (req) => {
   const chat = m.chat.id, text: string = (m.text || '').trim();
 
   try {
+    if (mjWants(m)) {
+      const w = await staffOf(db, await settings(db), m.from?.id);
+      if (w?.owner) {
+        try { await mjMessage(db, m, w.id ? String(w.id) : null, nmNorm); }
+        catch (e) { console.error('mijoz', e); await tg('sendMessage', { chat_id: chat, text: "⚠️ Saqlanmadi, xatolik bo'ldi. Birozdan keyin qayta urinib ko'ring." }); }
+        return json({ ok: true });
+      }
+    }
     // Xodimmi? (faqat shaxsiy chatda, mijozlarning raqam yuborishi va QR havolasidan tashqari)
     let staff: { s: any; w: any } | null = null;
     if (m.chat.type === 'private' && text && !m.contact && !/^\/start\s+t\d/i.test(text) && !/^(\/holat|📋 Qurilmalarim)/.test(text)) {
@@ -1166,6 +1335,8 @@ Deno.serve(async (req) => {
         const nm = [m.contact.first_name, m.contact.last_name].filter(Boolean).join(' ');
         const { data: r, error } = await db.rpc('tg_link', { p_phone: m.contact.phone_number, p_chat: chat, p_name: nm });
         if (error) throw error;
+        // Mijoz o'zi raqamini uladi: profili "Mijozlar" bo'limiga ham tushadi
+        await saveContact(db, { tg_id: m.from?.id, username: m.from?.username, name: r?.name || nm, phone: m.contact.phone_number }, null).catch((e) => console.error('mijoz', e));
         await tg('sendMessage', {
           chat_id: chat, reply_markup: MENU,
           text: r?.found

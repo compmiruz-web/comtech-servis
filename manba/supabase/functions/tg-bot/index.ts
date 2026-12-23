@@ -5,6 +5,7 @@
 // Guruh yoki kanal: /id -> chat ID ni ko'rsatadi (sozlamalarga yozish uchun).
 import { admin, fmt, json, tg, tashkentNow, hhmm, attMsg, staffList, attPrompt, attDoneText, attDM, monthAtt, durTxt, dmy, escH, PAYS } from '../_shared/common.ts';
 import { aiAsked, aiButton, aiHandle, aiOn } from './ai.ts';
+import { MJ_LIST, mjAddButton, mjButton, mjMessage, mjWants, saveContact } from './mijoz.ts';
 
 const ST: Record<string, string> = { qabul: '📥 Qabul qilindi', diag: '🔍 Diagnostikada', tamir: "🔧 Ta'mirda", tayyor: '✅ Tayyor', berildi: '📦 Topshirilgan' };
 const MENU = { keyboard: [[{ text: '📋 Qurilmalarim' }]], resize_keyboard: true, is_persistent: true };
@@ -95,7 +96,7 @@ async function staffOf(db: Db, s: any, uid: unknown) {
 }
 function staffMenu(s: any, w: any) {
   const rows: any[] = [[{ text: '📱 Dasturni ochish', web_app: { url: appUrl(s) } }], [{ text: '📦 Ombor' }, { text: '⛔ Tugaganlar' }], [{ text: '🔧 Talonlar' }]];
-  if (w.owner) rows[2].push({ text: '📊 Bugun' });
+  if (w.owner) { rows[2].push({ text: '📊 Bugun' }); rows.push([{ text: MJ_LIST }, mjAddButton]); }
   return { keyboard: rows, resize_keyboard: true, is_persistent: true };
 }
 async function staffHello(db: Db, s: any, chat: number, w: any) {
@@ -104,7 +105,7 @@ async function staffHello(db: Db, s: any, chat: number, w: any) {
   await tg('sendMessage', { chat_id: chat, reply_markup: staffMenu(s, w), text:
     `👋 ${w.name}, xodim rejimi\n\n` +
     `📱 "Dasturni ochish" (yoki pastdagi COMPMIR tugmasi) — butun dastur shu yerda, Telegram ichida ochiladi: sotuv, ombor, kirim, talonlar, rasxod, nasiya, hisobot — hammasi o'z ruxsatlaringiz bilan. Birinchi marta login va parolingiz bilan kirasiz.\n\n` +
-    `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? '\n• 📊 Bugun — kunlik hisobot' : ''}` +
+    `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? "\n• 📊 Bugun — kunlik hisobot\n• 👥 Mijozlar — mijozlarning Telegram profillari, ➕ bilan qo'shasiz" : ''}` +
     (w.owner && w.id && aiOn() ? `\n\n🤖 AI yordamchi: oddiy gap bilan yozing, masalan:\n• Bugun qancha sotuv bo'ldi?\n• Asus zaryadnik narxini 150 ming qil\n• Omborga 10 ta sata kabel qo'sh\n• 1250-talon egasiga yoz: ertaga tayyor bo'ladi\nO'zgarishdan oldin sizdan "Ha / Yo'q" so'raydi.` : '') });
 }
 
@@ -363,6 +364,14 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
+  // "Mijozlar" bo'limi tugmalari: mj:<amal>:<id> — faqat rahbar
+  if (u.callback_query && String(u.callback_query.data || '').startsWith('mj:')) {
+    const cq = u.callback_query;
+    try { await mjButton(db, cq, !!(await staffOf(db, await settings(db), cq.from?.id))?.owner); }
+    catch (e) { console.error(e); await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "Xatolik, keyinroq urinib ko'ring" }).catch(() => {}); }
+    return json({ ok: true });
+  }
+
   // Tugma bosildi: "Olib ketaman" / "Qo'ng'iroq qiling"
   // Rahbar rejimi tugmalari: ad:<holat|fee>:<talon>
   if (u.callback_query && String(u.callback_query.data || '').startsWith('ad:')) {
@@ -551,6 +560,14 @@ Deno.serve(async (req) => {
   const chat = m.chat.id, text: string = (m.text || '').trim();
 
   try {
+    if (mjWants(m)) {
+      const w = await staffOf(db, await settings(db), m.from?.id);
+      if (w?.owner) {
+        try { await mjMessage(db, m, w.id ? String(w.id) : null, nmNorm); }
+        catch (e) { console.error('mijoz', e); await tg('sendMessage', { chat_id: chat, text: "⚠️ Saqlanmadi, xatolik bo'ldi. Birozdan keyin qayta urinib ko'ring." }); }
+        return json({ ok: true });
+      }
+    }
     // Xodimmi? (faqat shaxsiy chatda, mijozlarning raqam yuborishi va QR havolasidan tashqari)
     let staff: { s: any; w: any } | null = null;
     if (m.chat.type === 'private' && text && !m.contact && !/^\/start\s+t\d/i.test(text) && !/^(\/holat|📋 Qurilmalarim)/.test(text)) {
@@ -681,6 +698,8 @@ Deno.serve(async (req) => {
         const nm = [m.contact.first_name, m.contact.last_name].filter(Boolean).join(' ');
         const { data: r, error } = await db.rpc('tg_link', { p_phone: m.contact.phone_number, p_chat: chat, p_name: nm });
         if (error) throw error;
+        // Mijoz o'zi raqamini uladi: profili "Mijozlar" bo'limiga ham tushadi
+        await saveContact(db, { tg_id: m.from?.id, username: m.from?.username, name: r?.name || nm, phone: m.contact.phone_number }, null).catch((e) => console.error('mijoz', e));
         await tg('sendMessage', {
           chat_id: chat, reply_markup: MENU,
           text: r?.found

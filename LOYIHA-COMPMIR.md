@@ -149,4 +149,5 @@
 - O'zgartirish: `ai_propose` bazada sinab ko'radi va ro'yxatni ko'rsatadi, rahbar "✅ Ha, bajar" bossagina `ai_confirm` bajaradi (hammasi yoki hech biri, taklif 1 soat amal qiladi)
 - Amallar: tovar narxi / soni / qo'shish / o'chirish, kirim, foizga narx o'zgartirish, naqd/karta/o'tkazma sotuv, vazvrat, rasxod, talon holati va narxi, dollar kursi, bekor qilish. Nasiya va yangi talon — dasturda
 - **Mijozga xabar** (`write_client`): "1250-talon egasiga yoz: ..." desangiz, AI matnni `{ism}` bilan yozadi, bot ism va telefonni o'zi qo'yib, `t.me/+998...?text=` tugmasini beradi. Rahbar o'z akkauntidan o'zi yuboradi; mijoz botga ulangan bo'lishi shart emas. Ism va telefon Google'ga ketmaydi
+- **👥 Mijozlar bo'limi** (0038, `tg-bot/mijoz.ts`, faqat rahbar): mijozlarning Telegram profillari `tg_contacts` da. Qo'shish: "➕ Mijoz qo'shish" (Telegram ro'yxatidan 10 tagacha), mijoz xabarini uzatish, kontakt yoki @username. Kartada chatni ochish, telefon, izoh, talonlar. Raqamini botga ulagan mijoz o'zi tushadi. AI "... ga yoz" shu ro'yxatdan ham topadi, ismlar Google'ga ketmaydi
 - `manba/deploy/*.ts` ni yig'ish: `node manba/deploy/build.mjs`
