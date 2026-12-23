@@ -135,3 +135,10 @@
 ## Keyingi g'oyalar (hali qilinmagan)
 - Mijozga Telegram orqali chek / kafolat taloni yuborish
 - Yetkazib beruvchilar bo'yicha buyurtma ro'yxati (kam qolganlardan avtomatik)
+
+### 2026-12-23 — Telegram botda AI yordamchi (0036)
+- Faqat rahbar (Telegram ID'si dasturdagi rahbar profiliga bog'langan) shaxsiy chatda oddiy gap bilan yozadi. Tovar nomi yoki raqam yozilsa avvalgi tezkor qidiruv ishlaydi, `/ai ...` har doim AI ga boradi
+- Kod: `manba/supabase/functions/tg-bot/ai.ts`. Kalit: Supabase → Edge Functions → Secrets → `ANTHROPIC_API_KEY` (bo'lmasa AI o'chiq, bot avvalgidek). Model: `AI_MODEL` siri bilan almashtiriladi (asl holda `claude-opus-5-6`). Kuniga 200 ta xabar chegarasi
+- Ko'rish: `ai_query` — faqat SELECT, rahbar huquqi bilan, read-only. O'zgartirish: `ai_propose` bazada sinab ko'radi va ro'yxatni ko'rsatadi, rahbar "✅ Ha, bajar" bossagina `ai_confirm` bajaradi (hammasi yoki hech biri, taklif 1 soat amal qiladi)
+- Amallar: tovar narxi / soni / qo'shish / o'chirish, kirim, foizga narx o'zgartirish, sotuv, vazvrat, rasxod, talon ochish va o'zgartirish, nasiya to'lovi, dollar kursi, bekor qilish
+- `manba/deploy/*.ts` ni yig'ish: `node manba/deploy/build.mjs`

@@ -4,6 +4,7 @@
 //        talon raqamini yozadi (masalan 1250) -> o'sha qurilma holati; tayyor bo'lsa "Olib ketaman" tugmasi.
 // Guruh yoki kanal: /id -> chat ID ni ko'rsatadi (sozlamalarga yozish uchun).
 import { admin, fmt, json, tg, tashkentNow, hhmm, attMsg, staffList, attPrompt, attDoneText, attDM, monthAtt, durTxt, dmy, escH, PAYS } from '../_shared/common.ts';
+import { aiAsked, aiButton, aiHandle, aiOn } from './ai.ts';
 
 const ST: Record<string, string> = { qabul: '📥 Qabul qilindi', diag: '🔍 Diagnostikada', tamir: "🔧 Ta'mirda", tayyor: '✅ Tayyor', berildi: '📦 Topshirilgan' };
 const MENU = { keyboard: [[{ text: '📋 Qurilmalarim' }]], resize_keyboard: true, is_persistent: true };
@@ -103,7 +104,8 @@ async function staffHello(db: Db, s: any, chat: number, w: any) {
   await tg('sendMessage', { chat_id: chat, reply_markup: staffMenu(s, w), text:
     `👋 ${w.name}, xodim rejimi\n\n` +
     `📱 "Dasturni ochish" (yoki pastdagi COMPMIR tugmasi) — butun dastur shu yerda, Telegram ichida ochiladi: sotuv, ombor, kirim, talonlar, rasxod, nasiya, hisobot — hammasi o'z ruxsatlaringiz bilan. Birinchi marta login va parolingiz bilan kirasiz.\n\n` +
-    `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? '\n• 📊 Bugun — kunlik hisobot' : ''}` });
+    `Tezkor:\n• Tovar nomini yozing (masalan: asus 8gb) yoki shtrix-kodini yuboring — qoldig'i va narxi chiqadi\n• Talon raqami (1250) yoki mijoz telefonining oxirgi 4+ raqami — talon chiqadi, holatini shu yerdan o'zgartirasiz\n• ⛔ Tugaganlar — qoldig'i 0 tovarlar${w.owner ? '\n• 📊 Bugun — kunlik hisobot' : ''}` +
+    (w.owner && w.id && aiOn() ? `\n\n🤖 AI yordamchi: oddiy gap bilan yozing, masalan:\n• Bugun qancha sotuv bo'ldi?\n• Asus zaryadnik narxini 150 ming qil\n• Omborga 10 ta sata kabel qo'sh\nO'zgarishdan oldin sizdan "Ha / Yo'q" so'raydi.` : '') });
 }
 
 // Nom bo'yicha o'xshash qidiruv (dasturdagi kirim tavsiyasi bilan bir xil mantiq)
@@ -194,6 +196,31 @@ async function prodSearch(db: Db, chat: number, text: string, w: any) {
     .sort((a, b) => (b.p.qty > 0 ? 1 : 0) - (a.p.qty > 0 ? 1 : 0) || b.s - a.s).slice(0, 8).map((x) => x.p);
   if (!hits.length) return tg('sendMessage', { chat_id: chat, text: `"${text}" — omborda bunday tovar topilmadi.` });
   return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `🔎 "${escH(text)}" — ${hits.length} ta:\n\n` + await prodText(db, hits, w) });
+}
+async function allProds(db: Db, cols: string) {
+  const all: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('products').select(cols).order('id').range(from, from + 999);
+    if (error) throw error;
+    all.push(...(data || [])); if (!data || data.length < 1000) return all;
+  }
+}
+/** AI uchun tovar qidirish: eng o'xshash 15 ta */
+async function aiProducts(db: Db, q: string) {
+  const all = await allProds(db, PROD_COLS), low = nmNorm(q), code = q.replace(/\s/g, '');
+  const hits = all.map((p) => ({ p, s: p.barcode === code ? 2 : low && nmNorm(p.name).includes(low) ? 1 : nameSim(q, p.name) })).filter((x) => x.s >= 0.45)
+    .sort((a, b) => b.s - a.s).slice(0, 15).map((x) => x.p);
+  if (!hits.length) return [];
+  const [{ data: costs }, rate] = await Promise.all([db.from('product_costs').select('product_id,cost_usd').in('product_id', hits.map((p) => p.id)), rateOf(db)]);
+  const c = Object.fromEntries((costs || []).map((x: any) => [x.product_id, Number(x.cost_usd)]));
+  return hits.map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, line: p.line, cond: p.cond, qty: p.qty, price_uzs: priceOf(p, rate), sell_uzs: p.sell_uzs, sell_usd: p.sell_usd, cost_usd: c[p.id] ?? null }));
+}
+/** Yozuv shunchaki tovar nomimi ("asus 8gb")? Unda AI siz, tez qidiruv ishlaydi */
+async function plainProduct(db: Db, text: string) {
+  if (text.includes('?')) return false;
+  const Q = nmTok(text.replace(/(^|\s)(b\/?u|бу|ishlatilgan|yangi|новый)(?=\s|$)/ig, ' '));
+  if (!Q.length || Q.length > 6) return false;
+  return (await allProds(db, 'name')).some((p) => { const T = nmTok(p.name); return Q.every((q) => T.some((t) => tokSim(q, t) >= 0.8)); });
 }
 async function soldOut(db: Db, chat: number) {
   const { data, count } = await db.from('products').select('name,line,cond,last_in', { count: 'exact' }).eq('qty', 0).order('last_in', { ascending: false, nullsFirst: false }).limit(40);
@@ -319,6 +346,19 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error('rk', e);
       await ans("Xatolik: " + String((e as Error)?.message || e).slice(0, 150), true);
+    }
+    return json({ ok: true });
+  }
+
+  // AI taklifini tasdiqlash: ai:<ok|no>:<id> — faqat rahbar
+  if (u.callback_query && String(u.callback_query.data || '').startsWith('ai:')) {
+    const cq = u.callback_query;
+    try {
+      const w = await staffOf(db, await settings(db), cq.from?.id);
+      await aiButton(db, cq, w?.owner && w.id ? { id: String(w.id) } : null);
+    } catch (e) {
+      console.error(e);
+      await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "Xatolik, keyinroq urinib ko'ring" }).catch(() => {});
     }
     return json({ ok: true });
   }
@@ -612,6 +652,13 @@ Deno.serve(async (req) => {
       else if (text === '🔧 Talonlar' || /^\/talon(lar)?$/i.test(text)) await openRepairs(db, chat);
       else if (text === '📊 Bugun' || /^\/(bugun|hisobot)/i.test(text)) {
         if (w.owner) await todayReport(db, chat); else await tg('sendMessage', { chat_id: chat, text: "Kunlik hisobot faqat rahbarga ko'rinadi." });
+      } else if (w.owner && w.id && /^\/ai(@\w+)?(\s|$)/i.test(text) && (!aiOn() || !text.replace(/^\/ai\S*\s*/i, ''))) {
+        await tg('sendMessage', { chat_id: chat, text: aiOn() ? "🤖 Oddiy gap bilan yozing, masalan: bugun qancha sotuv bo'ldi?" : "🤖 AI yordamchi hali yoqilmagan: Supabase sirlariga ANTHROPIC_API_KEY kiritilmagan." });
+      } else if (w.owner && w.id && aiOn() && (/^\/ai\s/i.test(text) || await aiAsked(db, chat) || !/^[\d\s+()№#-]{1,20}$/.test(text) && !await plainProduct(db, text))) {
+        // AI yordamchi: javob bir necha soniya oladi — Telegram kutib qolmasligi uchun fonda ishlaydi
+        const job = aiHandle(db, chat, w as any, text.replace(/^\/ai\S*\s+/i, ''), (q) => aiProducts(db, q));
+        const rt = (globalThis as any).EdgeRuntime;
+        if (rt?.waitUntil) rt.waitUntil(job); else await job;
       } else if (/^[\d\s+()№#-]{1,20}$/.test(text) && d.length) {
         // raqam: 7 tagacha — talon yoki telefon oxiri; uzunroq — avval shtrix-kod, topilmasa telefon
         if (d.length <= 7 || await prodSearch(db, chat, d, w) === false) await adminSearch(db, chat, text);
