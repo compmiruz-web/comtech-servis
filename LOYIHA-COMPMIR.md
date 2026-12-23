@@ -111,6 +111,12 @@
 - Tugma bosilgach "Yozilmoqda…" bo'lib qotadi, qayta bosib bo'lmaydi
 - Internet yo'q yoki 20 soniyada javob kelmasa — talon qurilmada navbatga yoziladi, tepada "📴 Internet yo'q" yozuvi; internet kelganda o'zi yuboriladi va talon oynasi (chop etish) chiqadi
 
+### 2026-12-23 — Ijara bo'limi
+- Faqat rahbarga ko'rinadigan "Ijara" bo'limi: har ijaraning oylik summasi, oylar bo'yicha to'langan va qolgan summa, to'lovlar tarixi (`rents`, `rent_charges`, 0037)
+- Yangi oy boshlanganda ijara o'zi hisoblanadi (cron `compmir-ijara`, 00:05 Toshkent). To'lov eng eski oydan boshlab yopiladi
+- To'lov — oddiy "Ijara" rasxodi (`expenses.rent_id`), shuning uchun hisobotda ikki marta chiqmaydi. Xodim Rasxodlarda "Ijara" tanlasa, qaysi ijara ekanini ham tanlaydi
+- `rent_charges.paid_before` — bo'lim ochilguncha to'langan summa (eski rasxodlar bog'lanmagan)
+
 ### 2026-12-12 — Oflayn rejim (internetsiz ishlash)
 - Dastur fayllari qurilmada saqlanadi (`sw.js`): internet bo'lmasa ham sayt, Windows ilovasi, Android ilovasi va iPhone (bosh ekrandagi) ochiladi — oldin bir marta internet bilan ochilgan bo'lishi kerak
 - Ma'lumotlar (ombor, narxlar, mijozlar, talonlar, sotuvlar) har yuklashdan keyin qurilmaga (IndexedDB) saqlanadi; internetsiz shu nusxa ko'rinadi
