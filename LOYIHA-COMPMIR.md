@@ -148,4 +148,5 @@
 - **Maxfiylik:** bepul rejada Google yuborilgan matndan foydalanadi. AI bazadan faqat `ai` sxemasini ko'radi: mijoz ismi, telefoni, nasiya, tovar qarzi, oylik, davomat unda yo'q. Rahbar yozgan gapdagi bazadagi mijoz ismi va telefon raqamlari MIJOZ1, TELEFON1 ga almashtirilib yuboriladi. Tovar, narx, kelish narxi, sotuv, foyda, rasxod izohi va xodim ismlari yuboriladi
 - O'zgartirish: `ai_propose` bazada sinab ko'radi va ro'yxatni ko'rsatadi, rahbar "✅ Ha, bajar" bossagina `ai_confirm` bajaradi (hammasi yoki hech biri, taklif 1 soat amal qiladi)
 - Amallar: tovar narxi / soni / qo'shish / o'chirish, kirim, foizga narx o'zgartirish, naqd/karta/o'tkazma sotuv, vazvrat, rasxod, talon holati va narxi, dollar kursi, bekor qilish. Nasiya va yangi talon — dasturda
+- **Mijozga xabar** (`write_client`): "1250-talon egasiga yoz: ..." desangiz, AI matnni `{ism}` bilan yozadi, bot ism va telefonni o'zi qo'yib, `t.me/+998...?text=` tugmasini beradi. Rahbar o'z akkauntidan o'zi yuboradi; mijoz botga ulangan bo'lishi shart emas. Ism va telefon Google'ga ketmaydi
 - `manba/deploy/*.ts` ni yig'ish: `node manba/deploy/build.mjs`
