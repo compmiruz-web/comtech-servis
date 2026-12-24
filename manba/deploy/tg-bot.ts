@@ -25,6 +25,8 @@ export function tashkentNow(d = new Date()) {
   }).formatToParts(d).reduce((a: Record<string, string>, x) => (a[x.type] = x.value, a), {});
   return { day: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` };
 }
+// Toshkent bo'yicha ertangi kun boshi (UTC+5): kuniga bir martalik so'rovlar uchun
+export const tomorrowStart = () => new Date(new Date(`${tashkentNow().day}T00:00:00+05:00`).getTime() + 864e5).toISOString();
 export const dmy = (day: string) => day.split('-').reverse().join('.');
 
 export const TG = () => `https://api.telegram.org/bot${env('TG_BOT_TOKEN')}`;
@@ -1121,9 +1123,9 @@ Deno.serve(async (req) => {
         await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `Holati allaqachon: ${ST[r.status] || r.status}` });
         await done(`ℹ️ Holati dasturda o'zgartirilgan: ${ST[r.status] || r.status}`);
       } else if (act === 'snooze') {
-        await db.from('repairs').update({ ask_next_at: new Date(Date.now() + 60 * 60000).toISOString(), ask_count: 0, ask_msg_id: null }).eq('talon', talon);
-        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "1 soatdan keyin yana so'rayman" });
-        await done(`⏳ ${who} (${now}): 1 soatdan keyin so'raladi`);
+        await db.from('repairs').update({ ask_next_at: tomorrowStart(), ask_count: 0, ask_msg_id: null }).eq('talon', talon);
+        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "Ertaga yana so'rayman" });
+        await done(`⏳ ${who} (${now}): ertaga so'raladi`);
       } else if (act === 'rad') {
         // Mijoz ta'mirlatmaydi: qurilma qaytariladi — dasturda "Tayyor" + belgi, mijozga "tayyor" xabari ketmaydi, so'rov to'xtaydi
         await db.from('repairs').update({ status: 'tayyor', refused_at: new Date().toISOString(), notified_at: new Date().toISOString(), ask_msg_id: null }).eq('talon', talon);

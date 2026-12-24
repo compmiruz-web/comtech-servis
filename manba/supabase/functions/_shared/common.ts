@@ -23,6 +23,8 @@ export function tashkentNow(d = new Date()) {
   }).formatToParts(d).reduce((a: Record<string, string>, x) => (a[x.type] = x.value, a), {});
   return { day: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` };
 }
+// Toshkent bo'yicha ertangi kun boshi (UTC+5): kuniga bir martalik so'rovlar uchun
+export const tomorrowStart = () => new Date(new Date(`${tashkentNow().day}T00:00:00+05:00`).getTime() + 864e5).toISOString();
 export const dmy = (day: string) => day.split('-').reverse().join('.');
 
 export const TG = () => `https://api.telegram.org/bot${env('TG_BOT_TOKEN')}`;

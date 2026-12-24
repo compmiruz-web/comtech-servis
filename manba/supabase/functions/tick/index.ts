@@ -6,8 +6,8 @@
 // 5) Yangi tovarlarni Telegram kanallarga joylash
 // 6) Dushanba kuni haftalik, oyning 1-kuni oylik tahlil
 // 8) Tayyor reklama rasm/videolarini rahbarga tasdiqlash tugmalari bilan yuborish
-// 7) Ustaxona nazorati: qabul/diagnostikadagi qurilmalar bo'yicha guruhga so'rov (javob bo'lmasa har 30 daqiqada qayta)
-import { admin, ABED_KB, attPrompt, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm, TG } from '../_shared/common.ts';
+// 7) Ustaxona nazorati: qabul/diagnostikadagi qurilmalar bo'yicha guruhga kuniga bir marta so'rov
+import { admin, ABED_KB, attPrompt, staffList, hhmm, CATS, dmy, env, fmt, json, PAYS, phoneKey, tashkentNow, tg, tgForm, TG, tomorrowStart } from '../_shared/common.ts';
 
 import XLSX from 'npm:xlsx-js-style@1.2.0';
 
@@ -690,9 +690,10 @@ async function sendAnalytics(db: Db, s: any, from: string, to: string, kind: 'we
 
 
 // ===== Ustaxona nazorati: guruhga "Diagnostika qildingizmi?" so'rovi =====
-// Javob bo'lmasa har 30 daqiqada qayta (eski so'rov o'chirilib, yangisi pastga tushadi).
-// Faqat ish vaqtida (Sozlamalar → Avtomatik xabarlar: odatiy 09:00–20:00).
-const ASK_EVERY_MIN = 30;
+// Har talon kuniga bir marta, hammasi bir vaqtda (Sozlamalar → Avtomatik xabarlar: odatiy 09:00) so'raladi;
+// eski so'rov o'chirilib, yangisi pastga tushadi. Shu vaqtdan keyin qabul qilingani ertasi kuni so'raladi.
+const ASK_WINDOW_MIN = 60; // so'rov boshlanadigan vaqtdan keyin shuncha daqiqa ichida yuboriladi
+const ASK_EVERY_MIN = 30; // abed so'rovi: javob bo'lmasa qayta
 const ageTxt = (t: string) => {
   const m = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 60000));
   if (m < 60) return `${m} daqiqa`;
@@ -707,7 +708,7 @@ function askButtons(talon: number, status: string) {
     : [{ text: "🔧 Ta'mirga o'tdi", callback_data: `dq:tamir:${talon}` }];
   return { inline_keyboard: [row1,
     [{ text: '✅ Tayyor', callback_data: `dq:tayyor:${talon}` }, { text: '📦 Topshirildi', callback_data: `dq:berildi:${talon}` }],
-    [{ text: '🚫 Mijoz tuzatmoqchi emas', callback_data: `dq:rad:${talon}` }, { text: '⏳ 1 soatdan keyin so\'ra', callback_data: `dq:snooze:${talon}` }]] };
+    [{ text: '🚫 Mijoz tuzatmoqchi emas', callback_data: `dq:rad:${talon}` }, { text: '⏳ Ertaga so\'ra', callback_data: `dq:snooze:${talon}` }]] };
 }
 
 // N kundan eski, holati yangilanmagan talonlar — kuniga bir marta bitta umumiy xabar
@@ -735,10 +736,10 @@ async function staleSummary(db: Db, s: any, days: number) {
 async function askRepairs(db: Db, s: any, hm: string, force: boolean) {
   const f = s.features || {};
   if (f.diagAsk === false || !s.tg?.group) return 0;
-  const from = f.askFrom || '09:00', to = f.askTo || '20:00';
+  const from = f.askFrom || '09:00', to = addMin(from, ASK_WINDOW_MIN);
   if (!s.features?.diagAskHello) {
     // Birinchi ishga tushganda guruhga tekshiruv xabari (bot guruhga yoza olishini ko'rsatadi)
-    await tg('sendMessage', { chat_id: s.tg.group, text: `✅ Ustaxona nazorati yoqildi.\n\nQabul qilingan qurilmalar bo'yicha shu guruhga "Diagnostika qildingizmi?" deb so'rayman. Javob berilmasa har ${ASK_EVERY_MIN} daqiqada qayta so'rayman (ish vaqti: ${from}–${to}).` });
+    await tg('sendMessage', { chat_id: s.tg.group, text: `✅ Ustaxona nazorati yoqildi.\n\nQabul qilingan qurilmalar bo'yicha shu guruhga "Diagnostika qildingizmi?" deb kuniga bir marta, soat ${from} da so'rayman.` });
     s.features = { ...(s.features || {}), diagAskHello: true };
     await db.from('settings').update({ features: s.features }).eq('id', 1);
   }
@@ -767,13 +768,13 @@ async function askRepairs(db: Db, s: any, hm: string, force: boolean) {
       `👤 Mijoz: ${r.client_name}`,
       `🛠 Usta: ${nm(r.master_id)}`,
       `⏱ Servisda: ${ageTxt(r.created_at)}${r.status === 'diag' ? ` · diagnostikada: ${ageTxt(r.status_at || r.created_at)}` : ''}`,
-      ...(cnt > 1 ? ['', `⚠️ ${cnt}-marta so'ralyapti — javob berilmadi!`] : []),
+      ...(cnt > 1 ? ['', `⚠️ ${cnt}-kun so'ralyapti — javob berilmadi!`] : []),
     ].join('\n');
     if (r.ask_msg_id) await tg('deleteMessage', { chat_id: s.tg.group, message_id: r.ask_msg_id }).catch(() => {});
     const msg = await tg('sendMessage', { chat_id: s.tg.group, text, reply_markup: askButtons(r.talon, r.status) });
     await db.from('repairs').update({
       ask_msg_id: msg?.message_id || null, ask_count: cnt,
-      ask_next_at: new Date(Date.now() + ASK_EVERY_MIN * 60000).toISOString(),
+      ask_next_at: tomorrowStart(),
     }).eq('talon', r.talon);
     n++;
   }
