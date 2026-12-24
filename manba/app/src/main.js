@@ -2124,9 +2124,8 @@ function featPanel(){
     <label ${ck}><input type="checkbox" id="ft_low" ${f.lowStock!==false?'checked':''} style="width:auto"> Tovar kam qolganda Telegram guruhga va "Bildirishnoma"ga xabar ("buyurtma qilish kerak")</label>
     ${sl.map(k=>`<label>${esc(lineNm(k))}: shundan kam qolsa<input id="ft_min_${k}" type="number" min="0" step="1" value="${+(f.minQty||{})[k]||0}" class="num"></label>`).join('')}
     <p class="full small muted" style="margin:0">0 — bu bo'lim uchun ogohlantirish yo'q (masalan, har biri bittadan bo'lgan noutbuklar). Har bir tovarga alohida chegara: Ombor → 📷 tugmasi.</p>
-    <label ${ck}><input type="checkbox" id="ft_diag" ${f.diagAsk!==false?'checked':''} style="width:auto"> Ustaxona nazorati: qabul qilingan qurilmalar bo'yicha guruhga "Diagnostika qildingizmi?" so'rovi (javob bo'lmasa har 30 daqiqada qayta)</label>
-    <label>So'rov vaqti: dan<input id="ft_askFrom" type="time" value="${esc(f.askFrom||'09:00')}"></label>
-    <label>gacha<input id="ft_askTo" type="time" value="${esc(f.askTo||'20:00')}"></label>
+    <label ${ck}><input type="checkbox" id="ft_diag" ${f.diagAsk!==false?'checked':''} style="width:auto"> Ustaxona nazorati: qabul qilingan qurilmalar bo'yicha guruhga "Diagnostika qildingizmi?" so'rovi (har kuni bir marta)</label>
+    <label>Ustaxona so'rovi soat<input id="ft_askFrom" type="time" value="${esc(f.askFrom||'09:00')}"></label>
     <label ${ck}><input type="checkbox" id="ft_lunch" ${f.lunchAsk!==false?'checked':''} style="width:auto"> Har kuni guruhga "🍽 Bugun abedga necha kishi?" (javob bo'lmaguncha har 30 daqiqada)</label>
     <label>Abed so'rovi soat<input id="ft_lunchFrom" type="time" value="${esc(f.lunchFrom||'11:00')}"></label>
     <label ${ck}><input type="checkbox" id="ft_att" ${f.attendAsk!==false?'checked':''} style="width:auto"> Davomat: guruhda har bir xodimga alohida "soat nechida keldingiz?" va "nechida ketyapsiz?" (xodim shaxsiy Telegramiga bugungi vaqti va oy jami keladi)</label>
@@ -2730,7 +2729,7 @@ document.addEventListener('submit', async (e) => {
     if (id === 'featF') {
       const f = { ...(S.features || {}) }, sl = lineKeys().filter((k) => k !== 'servis');
       f.lowStock = document.getElementById('ft_low').checked; f.weekly = document.getElementById('ft_week').checked; f.monthly = document.getElementById('ft_month').checked; f.autoPost = document.getElementById('ft_post').checked;
-      f.diagAsk = document.getElementById('ft_diag').checked; f.lunchAsk = document.getElementById('ft_lunch').checked; f.lunchFrom = v('ft_lunchFrom') || '11:00'; f.attendAsk = document.getElementById('ft_att').checked; f.attSlots = [[v('ft_s1') || '09:30', 'keldi'], [v('ft_s2') || '13:00', 'keldi'], [v('ft_s3') || '19:00', 'ketdi']].filter(([t]) => t); f.askFrom = v('ft_askFrom') || '09:00'; f.askTo = v('ft_askTo') || '20:00';
+      f.diagAsk = document.getElementById('ft_diag').checked; f.lunchAsk = document.getElementById('ft_lunch').checked; f.lunchFrom = v('ft_lunchFrom') || '11:00'; f.attendAsk = document.getElementById('ft_att').checked; f.attSlots = [[v('ft_s1') || '09:30', 'keldi'], [v('ft_s2') || '13:00', 'keldi'], [v('ft_s3') || '19:00', 'ketdi']].filter(([t]) => t); f.askFrom = v('ft_askFrom') || '09:00';
       f.minQty = Object.fromEntries(sl.map((k) => [k, Math.max(0, Math.round(+v('ft_min_' + k) || 0))]).filter(([, n]) => n > 0));
       f.channels = Object.fromEntries(sl.map((k) => { let c = v('ft_ch_' + k).replace(/^https?:\/\/t\.me\//, ''); if (c && !/^-?\d+$/.test(c) && !c.startsWith('@')) c = '@' + c; return [k, c]; }).filter(([, c]) => c));
       f.warranty = Object.fromEntries(lineKeys().map((k) => [k, { n: Math.max(0, Math.round(+v('ft_wn_' + k) || 0)), u: v('ft_wu_' + k) || 'oy' }]));

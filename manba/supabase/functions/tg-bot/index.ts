@@ -3,7 +3,7 @@
 //        /holat yoki "📋 Qurilmalarim" -> o'z qurilmalari holati.
 //        talon raqamini yozadi (masalan 1250) -> o'sha qurilma holati; tayyor bo'lsa "Olib ketaman" tugmasi.
 // Guruh yoki kanal: /id -> chat ID ni ko'rsatadi (sozlamalarga yozish uchun).
-import { admin, fmt, json, tg, tashkentNow, hhmm, attMsg, staffList, attPrompt, attDoneText, attDM, monthAtt, durTxt, dmy, escH, PAYS } from '../_shared/common.ts';
+import { admin, fmt, json, tg, tashkentNow, hhmm, attMsg, staffList, attPrompt, attDoneText, attDM, monthAtt, durTxt, dmy, escH, PAYS, tomorrowStart } from '../_shared/common.ts';
 import { aiAsked, aiButton, aiHandle, aiOn } from './ai.ts';
 import { MJ_LIST, mjAddButton, mjButton, mjMessage, mjWants, saveContact } from './mijoz.ts';
 
@@ -484,9 +484,9 @@ Deno.serve(async (req) => {
         await tg('answerCallbackQuery', { callback_query_id: cq.id, text: `Holati allaqachon: ${ST[r.status] || r.status}` });
         await done(`ℹ️ Holati dasturda o'zgartirilgan: ${ST[r.status] || r.status}`);
       } else if (act === 'snooze') {
-        await db.from('repairs').update({ ask_next_at: new Date(Date.now() + 60 * 60000).toISOString(), ask_count: 0, ask_msg_id: null }).eq('talon', talon);
-        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "1 soatdan keyin yana so'rayman" });
-        await done(`⏳ ${who} (${now}): 1 soatdan keyin so'raladi`);
+        await db.from('repairs').update({ ask_next_at: tomorrowStart(), ask_count: 0, ask_msg_id: null }).eq('talon', talon);
+        await tg('answerCallbackQuery', { callback_query_id: cq.id, text: "Ertaga yana so'rayman" });
+        await done(`⏳ ${who} (${now}): ertaga so'raladi`);
       } else if (act === 'rad') {
         // Mijoz ta'mirlatmaydi: qurilma qaytariladi — dasturda "Tayyor" + belgi, mijozga "tayyor" xabari ketmaydi, so'rov to'xtaydi
         await db.from('repairs').update({ status: 'tayyor', refused_at: new Date().toISOString(), notified_at: new Date().toISOString(), ask_msg_id: null }).eq('talon', talon);
