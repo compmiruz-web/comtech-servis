@@ -1176,29 +1176,34 @@ function vXodimlar(){
 const OY_N=['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentabr','Oktabr','Noyabr','Dekabr'];
 const oyNomi=m=>`${OY_N[+m.slice(5,7)-1]} ${m.slice(0,4)}`;
 const prevMon=(m,n=1)=>{const d=new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1-n,15));return d.toISOString().slice(0,7);};
-let qMon='', PAYM={}, payMLoading=false, payMStamp=0;
+let qMon='', PAYM={}, payMLoading=false, payMStamp=0, payMSig='';
+// oylik yozuvi qo'shilsa/o'zgarsa/o'chsa eski oylar qoldig'i ham o'zgaradi — qayta yuklanadi
+const paySig=()=>S.salPays.length+':'+S.salPays.reduce((a,x)=>a+x.amountUzs*(x.ts%9973+1),0);
+function payMCheck(){if(!payMStamp||payMSig!==paySig()) setTimeout(()=>loadPayMonths(true),0);}
 function payM(uid,mon){if(mon===today().slice(0,7)){const p=S.payroll[uid]||{};return p;} return (PAYM[mon]||{})[uid]||{};}
 async function loadPayMonths(force){
-  if(payMLoading||(!force&&Date.now()-payMStamp<60000)) return; payMLoading=true;
+  if(payMLoading||(!force&&Date.now()-payMStamp<60000)) return; payMLoading=true; payMSig=paySig();
   try{ const cur=today().slice(0,7), ms=[1,2,3,4,5,6].map(n=>prevMon(cur,n));
     const rs=await Promise.all(ms.map(m=>db.rpc('payroll',{p_month:m}).then(r=>r.data||[]).catch(()=>[])));
     ms.forEach((m,i)=>{PAYM[m]=Object.fromEntries(rs[i].map(x=>[x.user_id,x]));});
     payMStamp=Date.now(); keepScroll(render);
   } finally { payMLoading=false; }
 }
+const monPaid=(uid,mon)=>S.salPays.filter(x=>x.toUser===uid&&dayOf(x.ts).slice(0,7)===mon).reduce((a,x)=>a+x.amountUzs,0);
+// eski ostatka: berilgan oydan oldingi oylardan qolgan summa (baza berilgan pulni avval shundan ayiradi)
+const eskiOst=(uid,mon)=>Object.keys(PAYM).filter(m=>m<mon).reduce((a,m)=>a+Math.max(0,+((PAYM[m][uid]||{}).left_to_pay||0)),0);
 function vOylikQoldiq(){
   const cur=today().slice(0,7), mon=qMon||cur;
-  if(!payMStamp) setTimeout(()=>loadPayMonths(),0);
+  payMCheck();
   const staff=S.users.filter(u=>u.role!=='owner'&&u.active);
   const past=Object.keys(PAYM).filter(m=>m<cur&&Object.values(PAYM[m]).some(x=>+x.total>0||+x.paid>0)).sort().reverse();
-  const before=(uid)=>past.filter(m=>m<mon).reduce((a,m)=>a+Math.max(0,+((PAYM[m][uid]||{}).left_to_pay||0)),0);
   let T={tot:0,paid:0,left:0,old:0};
-  const rows=staff.map(u=>{const p=payM(u.id,mon), tot=+p.total||0, paid=+p.paid||0, left=+p.left_to_pay||0, old=before(u.id), pc=tot?Math.min(100,paid/tot*100):0;
+  const rows=staff.map(u=>{const p=payM(u.id,mon), tot=+p.total||0, paid=+p.paid||0, left=+p.left_to_pay||0, old=eskiOst(u.id,mon), cash=monPaid(u.id,mon), pc=tot?Math.min(100,paid/tot*100):0;
     T.tot+=tot;T.paid+=paid;T.left+=left;T.old+=old;
     return `<tr><td>${esc(u.name)}<div class="small muted">${u.kpi}% ${kpiLabel(u)}</div></td>
       <td class="r num">${fmt(+p.oklad||0)}</td>
       <td class="r num">${fmt(+p.kpi_sum||0)}${+p.bonus?`<div class="small muted">qo'lda: ${+p.bonus<0?'−':''}${fmt(Math.abs(+p.bonus))}</div>`:''}${+p.fixed?`<div class="small muted">qat'iy: ${fmt(+p.fixed)}</div>`:''}</td>
-      <td class="r num">${fmt(tot)}</td><td class="r num">${fmt(paid)}</td>
+      <td class="r num">${fmt(tot)}</td><td class="r num">${fmt(paid)}${cash>paid?`<div class="small muted">shu oyda berildi: ${fmt(cash)}<br>eski ostatkaga: ${fmt(cash-paid)}</div>`:''}</td>
       <td style="min-width:110px"><div class="salbar"><i style="width:${pc}%;${left<0?'background:var(--bad)':''}"></i></div><div class="small muted num">${Math.round(pc)}%</div></td>
       <td class="r num"><b style="color:${left>0?'var(--warn)':left<0?'var(--bad)':'var(--ok)'}">${left<0?'−':''}${fmt(Math.abs(left))}</b>${left===0&&tot?'<div class="small" style="color:var(--ok)">✔ to\'liq</div>':''}</td>
       ${past.some(m=>m<mon)?`<td class="r num">${old?`<b style="color:var(--bad)">${fmt(old)}</b>`:'—'}</td>`:''}
@@ -1213,11 +1218,11 @@ function vOylikQoldiq(){
     <div class="stat"><div class="k">${oyNomi(mon)} qoldig'i</div><div class="v num" style="color:${T.left>0?'var(--warn)':'var(--ok)'}">${fmt(T.left)}</div></div>
     ${pastSum.length?`<div class="stat"><div class="k">Avvalgi oylardan qolgan</div><div class="v num" style="color:var(--bad)">${fmt(pastSum.reduce((a,x)=>a+x.l,0))}</div><div class="small muted">${pastSum.map(x=>`${oyNomi(x.m)}: ${fmt(x.l)}`).join(' · ')}</div></div>`:''}
   </div>
-  <div class="tbl"><table><thead><tr><th>Xodim</th><th class="r">Oklad</th><th class="r">KPI</th><th class="r">Hisoblangan</th><th class="r">Berilgan</th><th>Berildi</th><th class="r">Qoldiq</th>${hasOld?'<th class="r">Avvalgi oylardan</th>':''}<th></th></tr></thead><tbody>
+  <div class="tbl"><table><thead><tr><th>Xodim</th><th class="r">Oklad</th><th class="r">KPI</th><th class="r">Hisoblangan</th><th class="r">Berilgan</th><th>Berildi</th><th class="r">Qoldiq</th>${hasOld?'<th class="r">Eski ostatka</th>':''}<th></th></tr></thead><tbody>
   ${rows}
   <tr style="font-weight:700"><td>Jami</td><td></td><td></td><td class="r num">${fmt(T.tot)}</td><td class="r num">${fmt(T.paid)}</td><td></td><td class="r num">${fmt(T.left)}</td>${hasOld?`<td class="r num">${fmt(T.old)}</td>`:''}<td></td></tr>
   </tbody></table></div>
-  <p class="small muted">Oyni tanlab o'tgan oylar qoldig'ini ko'rasiz va o'sha oy uchun oylik berasiz (sana o'sha oyning oxirgi kuni bo'lib turadi). Berilgan oylik "Oylik / avans" rasxodi bo'lib yoziladi, chek o'zi chiqadi.${payMLoading?' · yuklanmoqda…':''}</p></section>`;
+  <p class="small muted">Oyni tanlab o'tgan oylar qoldig'ini ko'rasiz va o'sha oy uchun oylik berasiz (sana o'sha oyning oxirgi kuni bo'lib turadi). Berilgan pul avval eski ostatkadan ayiriladi, ortgani shu oyga o'tadi. Berilgan oylik "Oylik / avans" rasxodi bo'lib yoziladi, chek o'zi chiqadi.${payMLoading?' · yuklanmoqda…':''}</p></section>`;
 }
 /* ---------- NASIYA (mijozlar qarzi) ---------- */
 let nFilter='faol', nSearch='';
@@ -1494,12 +1499,14 @@ function vRasxod(){
     </tbody></table></div></section>`;
 }
 function salaryCard(u){
-  const p=payroll(u);
+  const p=payroll(u), old=eskiOst(u.id,today().slice(0,7));
+  payMCheck();
   return `<section class="panel"><h2>Shu oy oyligim</h2><div class="stats">
     <div class="stat"><div class="k">Oklad</div><div class="v">${fmt(u.oklad)}</div></div>
     <div class="stat"><div class="k">KPI ${u.kpi}% · ${kpiLabel(u)}</div><div class="v">${fmt(p.kpiSum)}</div></div>
-    <div class="stat"><div class="k">Berilgan (avans)</div><div class="v">${fmt(p.paid)}</div></div>
-    <div class="stat"><div class="k">Qoldiq</div><div class="v pos">${fmt(p.left)}</div></div></div>
+    <div class="stat"><div class="k">Shu oyda berilgan</div><div class="v">${fmt(monPaid(u.id,today().slice(0,7)))}</div></div>
+    ${old?`<div class="stat"><div class="k">Eski ostatka</div><div class="v">${fmt(old)}</div></div>`:''}
+    <div class="stat"><div class="k">Shu oy qoldig'i</div><div class="v pos">${fmt(p.left)}</div></div></div>
     <div class="row" style="margin-top:10px"><button class="sm" data-salchek="${u.id}">🧾 Oylik chekim (KPI nima uchun)</button></div></section>${salaryHistory(u.id)}`;
 }
 let salMon='';
@@ -1520,10 +1527,11 @@ function salaryHistory(uid){
 function salPayModal(id,mon){
   const cur=today().slice(0,7); mon=mon||cur;
   const u=S.users.find(x=>x.id===id), q=payM(id,mon), p=mon===cur?payroll(u):{total:+q.total||0,paid:+q.paid||0,left:+q.left_to_pay||0};
+  const old=eskiOst(id,mon), due=Math.max(0,p.left)+old;
   const dDef=mon===cur?today():new Date(Date.UTC(+mon.slice(0,4),+mon.slice(5,7),0)).toISOString().slice(0,10);
   modal(`<h3>${esc(u.name)}ga oylik berish</h3><form id="salF" data-u="${u.id}" style="display:grid;gap:10px">
-  <p class="small muted" style="margin:0">${oyNomi(mon)} hisoblangan: ${fmt(p.total)} · berilgan: ${fmt(p.paid)} · qoldiq: <b>${fmt(p.left)}</b> so'm</p>
-  <label>Summa (so'm)<input id="sp_sum" type="number" min="1" step="any" required value="${p.left>0?p.left:''}" class="num" style="font-size:20px"></label>
+  <p class="small muted" style="margin:0">${oyNomi(mon)} hisoblangan: ${fmt(p.total)} · berilgan: ${fmt(p.paid)} · qoldiq: <b>${fmt(p.left)}</b> so'm${old?`<br>Eski ostatka: <b>${fmt(old)}</b> so'm · jami: <b>${fmt(due)}</b> so'm. Berilgan pul avval eski ostatkadan ayiriladi.`:''}</p>
+  <label>Summa (so'm)<input id="sp_sum" type="number" min="1" step="any" required value="${due>0?due:''}" class="num" style="font-size:20px"></label>
   <div class="row" style="flex-wrap:nowrap"><label style="flex:1">Sana<input id="sp_date" type="date" required value="${dDef}"></label><label style="flex:1">Vaqt<input id="sp_time" type="time" required value="${tS(Date.now()).slice(0,5)}"></label></div>
   <label>Turi<select id="sp_note"><option>Oylik</option><option>Avans</option><option>Bonus</option><option>KPI</option></select></label>
   <label>To'lov<select id="sp_pay"><option value="naqd">Naqd</option><option value="karta">Karta</option></select></label>
@@ -1638,7 +1646,7 @@ async function salChekModal(uid,mon){
   const reps=d.repairs||[], sales=d.sales||[], rets=d.returns||[], bon=d.bonuses||[], pays=d.payments||[];
   const kp=+d.kpi||0, base=+d.base||0, kpiCalc=Math.round(base*kp/100);
   const repSum=reps.reduce((a,r)=>a+(+r.amount||0),0), pct=sales.filter(x=>!(+x.fx>0)), fxs=sales.filter(x=>+x.fx>0), salT=pct.reduce((a,x)=>a+x.qty*x.price,0), salP=pct.reduce((a,x)=>a+(+x.profit||0),0);
-  const tush=d.kpi_base==='tushum';
+  const tush=d.kpi_base==='tushum', cash=d.paid_month==null?+d.paid:+d.paid_month, oldL=+d.old_left||0;
   modal(`<h3>Oylik cheki · ${esc(d.name)}</h3><div class="ticket" ${tkAttr()}>
   <div class="hd"><b>${esc(S.company.name)}</b><br>OYLIK HISOBI</div><hr>
   ${ln('Xodim:','<b>'+esc(d.name)+'</b>')}${ln('Lavozim:',esc(ROLE_NM[d.role]||d.role))}${ln('Oy:',esc(mon))}${ln('Chek sanasi:',dts(Date.now()))}<hr>
@@ -1653,8 +1661,10 @@ async function salChekModal(uid,mon){
   <hr>${ln('KPI jami:',n(d.kpi_sum))}
   ${ln('HISOBLANGAN:',n(d.total)+" so'm",'font-size:13px;font-weight:800')}
   ${pays.length?`<hr><div><b>Berilganlar</b></div>${pays.map(p=>ln(`${dS(ms(p.ts))} ${esc(p.note||'Oylik')}${p.pay==='karta'?' (karta)':''}`,n(p.amount))).join('')}`:''}
-  ${ln('Berildi jami:',n(d.paid))}
-  ${ln('QOLDIQ:',n(d.left)+" so'm",'font-size:13px;font-weight:800')}<hr>
+  ${ln('Shu oyda berildi:',n(cash))}
+  ${cash>d.paid?ln('Eski ostatkaga ketdi:',n(cash-d.paid)):cash<d.paid?ln('Boshqa oyda berildi:',n(d.paid-cash)):''}
+  ${ln('SHU OY QOLDIG\'I:',n(d.left)+" so'm",'font-size:13px;font-weight:800')}
+  ${oldL?ln('Eski ostatka:',n(oldL)+" so'm")+ln('JAMI QOLDIQ:',n(+d.left+oldL)+" so'm",'font-size:13px;font-weight:800'):''}<hr>
   <div style="margin-top:10px">Xodim imzosi: ____________</div><div style="margin-top:8px">Rahbar imzosi: ____________</div></div>
   <div class="row" style="justify-content:flex-end"><button type="button" data-close>Yopish</button>${printBtn('ticket')}</div>`);
 }

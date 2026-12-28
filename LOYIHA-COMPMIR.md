@@ -151,3 +151,4 @@
 - **Mijozga xabar** (`write_client`): "1250-talon egasiga yoz: ..." desangiz, AI matnni `{ism}` bilan yozadi, bot ism va telefonni o'zi qo'yib, `t.me/+998...?text=` tugmasini beradi. Rahbar o'z akkauntidan o'zi yuboradi; mijoz botga ulangan bo'lishi shart emas. Ism va telefon Google'ga ketmaydi
 - **👥 Mijozlar bo'limi** (0038, `tg-bot/mijoz.ts`, faqat rahbar): mijozlarning Telegram profillari `tg_contacts` da. Qo'shish: "➕ Mijoz qo'shish" (Telegram ro'yxatidan 10 tagacha), mijoz xabarini uzatish, kontakt yoki @username. Kartada chatni ochish, telefon, izoh, talonlar. Raqamini botga ulagan mijoz o'zi tushadi. AI "... ga yoz" shu ro'yxatdan ham topadi, ismlar Google'ga ketmaydi
 - `manba/deploy/*.ts` ni yig'ish: `node manba/deploy/build.mjs`
+- 2026-12-29: berilgan oylik avval eng eski oyning qoldig'idan ("eski ostatka") ayiriladi, ortgani keyingi oylarga o'tadi (0039). Chekda va oylik jadvalida eski ostatka alohida ko'rinadi
