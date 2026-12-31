@@ -2505,7 +2505,8 @@ async function enter() {
 
 /* ---------- harakatlar ---------- */
 async function act(fn, okMsg) {
-  try { const r = await fn(); await refresh(); keepScroll(render); if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg); return r; }
+  // Amal yozilib, faqat ro'yxatni yangilash uzilsa — bu xato emas (aks holda "internet yo'q" chiqib, odam qayta bosib yuboradi)
+  try { const r = await fn(); await refresh().catch(() => {}); keepScroll(render); if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg); return r; }
   catch (e) {
     // Sessiya uzilgan bo'lsa (masalan, qurilma soati tufayli) — bir marta yangilab ko'ramiz, bo'lmasa qayta kirishni so'raymiz
     if (/permission denied|JWT|not authorized/i.test(e?.message || '') && !act._retry) {
@@ -2515,6 +2516,22 @@ async function act(fn, okMsg) {
     }
     toast(isNetErr(e) ? "📴 Internet yo'q — bu amal uchun internet kerak. Sotuv, kirim, talon va rasxod internetsiz ham saqlanadi" : (e?.message || String(e))); if (e && typeof e === 'object') e._shown = true; throw e;
   }
+}
+/* Pul yozuvi bir marta tushsin: kalit (id) forma ochilganda beriladi. Javob kelmay qayta bosilsa ham o'sha id ketadi, baza ikkinchisini qabul qilmaydi */
+async function insertOnce(form, table, row) {
+  const id = form._opId || (form._opId = uuid4());
+  const { error } = await db.from(table).insert({ ...row, id });
+  if (error) {
+    if (error.code !== '23505' || !String(error.message).includes(table + '_pkey')) throw error;
+    const old = await must(db.from(table).select('*').eq('id', id).maybeSingle()), k = 'amount_uzs' in row ? 'amount_uzs' : 'amount';
+    if (old && +old[k] !== +row[k]) { refresh().then(() => keepScroll(render)).catch(() => {}); throw new Error(`Oldingi urinishda ${fmt(+old[k])} so'm yozilib bo'lgan — ro'yxatdan tekshiring`); }
+  }
+  form._opId = null;
+}
+function uuid4() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join(''); return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
 }
 async function adminUsers(body) {
   const { data, error } = await db.functions.invoke('admin-users', { body });
@@ -2531,8 +2548,19 @@ function accountModal() {
   <div class="row" style="justify-content:flex-end"><button type="button" data-close>Yopish</button><button class="pri" id="logoutBtn">Chiqish</button></div>`);
 }
 
+// Saqlanayotgan forma ikkinchi marta yuborilmaydi (internet sekin bo'lsa tugma qayta bosiladi). Skaner formasi bundan mustasno
+const formBusy = new Set();
 document.addEventListener('submit', async (e) => {
-  e.preventDefault(); const id = e.target.id; const v = (x) => document.getElementById(x)?.value?.trim() ?? '';
+  e.preventDefault(); const form = e.target;
+  if (form.id === 'scanF') return onSubmit(e);
+  const key = form.id + JSON.stringify({ ...form.dataset });
+  if (formBusy.has(key)) return toast('Saqlanmoqda, kuting…');
+  const btns = [...form.querySelectorAll('button:not([type="button"])')].filter((b) => !b.disabled);
+  formBusy.add(key); btns.forEach((b) => { b.disabled = true; });
+  try { await onSubmit(e); } finally { formBusy.delete(key); btns.forEach((b) => { b.disabled = false; }); }
+});
+async function onSubmit(e) {
+  const id = e.target.id; const v = (x) => document.getElementById(x)?.value?.trim() ?? '';
   try {
     if (id === 'cfgF') {
       const cfg = { url: v('cf_url').replace(/\/+$/, ''), key: v('cf_key') };
@@ -2613,7 +2641,7 @@ document.addEventListener('submit', async (e) => {
       const d = e.target.dataset, sum = Math.round(+v('kb_sum') || 0);
       if (!sum) return toast('Summani kiriting');
       const row = { user_id: v('kb_u'), amount: sum, reason: v('kb_reason'), month: v('kb_mon') || curMon(), sale_id: d.sale || null, talon: d.talon ? +d.talon : null };
-      await act(() => must(d.id ? db.from('kpi_bonus').update(row).eq('id', d.id) : db.from('kpi_bonus').insert(row)), `${uName(row.user_id)}: KPI ${d.id ? "o'zgartirildi" : "qo'shildi"}`);
+      await act(() => d.id ? must(db.from('kpi_bonus').update(row).eq('id', d.id)) : insertOnce(e.target, 'kpi_bonus', row), `${uName(row.user_id)}: KPI ${d.id ? "o'zgartirildi" : "qo'shildi"}`);
       closeModal();
     }
     if (id === 'rentF') {
@@ -2624,7 +2652,7 @@ document.addEventListener('submit', async (e) => {
     }
     if (id === 'rentPayF') {
       const at = uzToDate(v('rp_date'), v('rp_time') || '12:00');
-      await act(() => must(db.from('expenses').insert({ user_id: S.cur, cat: 'ijara', rent_id: e.target.dataset.id, amount_uzs: +v('rp_sum'), note: v('rp_note') || null, pay: v('rp_pay'), created_at: at.toISOString() })), "Ijara to'lovi yozildi");
+      await act(() => insertOnce(e.target, 'expenses', ({ user_id: S.cur, cat: 'ijara', rent_id: e.target.dataset.id, amount_uzs: +v('rp_sum'), note: v('rp_note') || null, pay: v('rp_pay'), created_at: at.toISOString() })), "Ijara to'lovi yozildi");
       closeModal();
     }
     if (id === 'rentMonF') {
@@ -2661,7 +2689,7 @@ document.addEventListener('submit', async (e) => {
       if (sum <= 0) return toast('Summani kiriting');
       const at = uzToDate(v('sp_date'), v('sp_time') || '12:00');
       const note = [v('sp_note'), v('sp_extra')].filter(Boolean).join(' · ');
-      await act(() => must(db.from('expenses').insert({ user_id: S.cur, cat: 'oylik', amount_uzs: sum, to_user: uidv, note, pay: v('sp_pay'), created_at: at.toISOString() })),
+      await act(() => insertOnce(e.target, 'expenses', ({ user_id: S.cur, cat: 'oylik', amount_uzs: sum, to_user: uidv, note, pay: v('sp_pay'), created_at: at.toISOString() })),
         `${uName(uidv)}: ${fmt(sum)} so'm berildi`);
       closeModal(); payMStamp = 0; loadPayMonths(true); await salChekModal(uidv, dayOf(at.getTime()).slice(0, 7));
     }
@@ -2670,7 +2698,7 @@ document.addEventListener('submit', async (e) => {
       await act(async () => {
         const fixed_kpi = Object.fromEntries([...document.querySelectorAll('[data-fxk]')].map((x) => { const k = x.dataset.fxk, on = document.querySelector(`[data-fxon="${k}"]`)?.checked !== false; return [on ? k : k + '_off', Math.round(+x.value || 0)]; }).filter(([, a]) => a > 0));
         await must(db.from('staff_pay').upsert({ user_id: uidv, oklad: +v('p_oklad') || 0, kpi: +v('p_kpi') || 0, kpi_base: v('p_base') || 'foyda', fixed_kpi }));
-        if (pay > 0) await must(db.from('expenses').insert({ user_id: S.cur, cat: 'oylik', amount_uzs: pay, to_user: uidv, note: 'Oylik' }));
+        if (pay > 0) await insertOnce(e.target, 'expenses', ({ user_id: S.cur, cat: 'oylik', amount_uzs: pay, to_user: uidv, note: 'Oylik' }));
       }, pay > 0 ? `${fmt(pay)} so'm to'landi` : 'Saqlandi');
       closeModal();
     }
@@ -2708,7 +2736,7 @@ document.addEventListener('submit', async (e) => {
     }
     if (id === 'cpayF') {
       const did = e.target.dataset.d, amt = +v('cp_sum'), pm = v('cp_pay');
-      await act(() => must(db.from('customer_payments').insert({ debt_id: did, user_id: S.cur, amount_uzs: amt, pay: pm, note: v('cp_note') })), `To'lov qabul qilindi: ${fmt(amt)} so'm`);
+      await act(() => insertOnce(e.target, 'customer_payments', ({ debt_id: did, user_id: S.cur, amount_uzs: amt, pay: pm, note: v('cp_note') })), `To'lov qabul qilindi: ${fmt(amt)} so'm`);
       const d = S.cdebts.find((x) => x.id === did); if (d) cpayReceipt(d, amt, pm); else closeModal();
     }
     if (id === 'cdueF') {
@@ -2719,7 +2747,7 @@ document.addEventListener('submit', async (e) => {
       const ph = v('od_phone').replace(/\s/g, ''), nm = v('od_name');
       await act(async () => {
         await must(db.from('clients').upsert({ phone: ph, name: nm }, { onConflict: 'phone' }));
-        await must(db.from('customer_debts').insert({ user_id: S.cur, client_phone: ph, client_name: nm, amount_uzs: +v('od_sum'), due_date: v('od_due') || null, note: v('od_note') }));
+        await insertOnce(e.target, 'customer_debts', ({ user_id: S.cur, client_phone: ph, client_name: nm, amount_uzs: +v('od_sum'), due_date: v('od_due') || null, note: v('od_note') }));
       }, 'Eski qarz kiritildi');
     }
     if (id === 'lineAddF') {
@@ -2824,7 +2852,7 @@ document.addEventListener('submit', async (e) => {
       await act(() => must(db.from('clients').upsert(list, { onConflict: 'phone' })), `${list.length} ta mijoz qo'shildi`);
     }
   } catch (err) { if (!err?._shown) toast(err?.message || String(err)); }
-});
+}
 const must0 = (r) => { if (r.error) throw r.error; return r.data; };
 
 document.addEventListener('input', (e) => {
